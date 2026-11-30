@@ -28,7 +28,7 @@
   "dependencies": {
     "@heroicons/react": "^2.2.0",
     "@react-router/cloudflare": "8.5.3",
-    "isbot": "^5.2.3",
+    "isbot": "^5.2.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
