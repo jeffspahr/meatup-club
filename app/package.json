@@ -36,7 +36,7 @@
     "svix": "^2.11.2"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "^1.72.1",
+    "@cloudflare/vite-plugin": "^1.72.2",
     "@playwright/test": "^1.66.0",
     "@react-router/dev": "8.5.4",
     "@tailwindcss/vite": "^4.3.5",
@@ -48,7 +48,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "@vitest/coverage-v8": "^4.1.12",
     "@vitest/ui": "^4.0.16",
-    "eslint": "^10.16.0",
+    "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.15.0",
     "happy-dom": "^21.0.4",
