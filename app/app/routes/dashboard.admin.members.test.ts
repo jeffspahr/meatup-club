@@ -323,7 +323,7 @@ describe("dashboard.admin.members action flows", () => {
 
     expect(response).toBeInstanceOf(Response);
     expect(db.runCalls).toContainEqual({
-      sql: "UPDATE users SET name = ?, is_admin = ?, phone_number = ?, sms_opt_in = 0, sms_opt_out_at = NULL, sms_opt_out_source = NULL WHERE id = ?",
+      sql: expect.stringContaining("UPDATE users SET name = ?, is_admin = ?, phone_number = ?, sms_opt_in = 0, sms_opt_out_at = NULL, sms_opt_out_source = NULL WHERE id = ?"),
       bindArgs: ["Updated Name", 0, "+15551234567", "7"],
     });
   });
@@ -365,7 +365,7 @@ describe("dashboard.admin.members action flows", () => {
     expect((response as Response).status).toBe(302);
     expect(db.runCalls).toEqual([
       expect.objectContaining({
-        sql: "UPDATE users SET status = 'inactive', is_admin = 0, session_version = session_version + 1 WHERE id = ? AND status != 'inactive'",
+        sql: expect.stringContaining("UPDATE users SET status = 'inactive', is_admin = 0, session_version = session_version + 1 WHERE id = ? AND status != 'inactive'"),
         bindArgs: ["7"],
       }),
     ]);

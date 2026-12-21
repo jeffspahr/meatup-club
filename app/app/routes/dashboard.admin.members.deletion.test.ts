@@ -33,16 +33,40 @@ describe("member removal transaction", () => {
     vi.clearAllMocks();
   });
 
-  function removeMember(userId = String(memberId)) {
+  function submit(fields: Record<string, string>) {
     return action({
       request: new Request("https://meatup.club/dashboard/admin/members", {
         method: "POST",
-        body: new URLSearchParams({ _action: "delete", user_id: userId }),
+        body: new URLSearchParams(fields),
       }),
       context: createLoadContext({ env: { DB: harness.db } } as never),
       params: {},
     } as never);
   }
+
+  function removeMember(userId = String(memberId)) {
+    return submit({ _action: "delete", user_id: userId });
+  }
+
+  it.each(["", "555-123-4567"])("rejects the last active admin's demotion with phone '%s'", async phone => {
+    harness.insert("INSERT INTO users (email, status, is_admin) VALUES ('inactive@example.com', 'inactive', 1)");
+    const before = harness.get("SELECT * FROM users WHERE id = 1");
+    const result = await submit({
+      _action: "update", user_id: "1", name: "Changed", is_admin: "false", phone_number: phone,
+    });
+    expect(result).toMatchObject({ error: expect.stringContaining("active admin") });
+    expect(harness.get("SELECT * FROM users WHERE id = 1")).toEqual(before);
+  });
+
+  it("allows a handoff but blocks a stale deactivation of the remaining admin", async () => {
+    harness.sqlite.prepare("UPDATE users SET is_admin = 1 WHERE id = ?").run(memberId);
+    expect(await submit({ _action: "update", user_id: "1", is_admin: "false" })).toBeInstanceOf(Response);
+    expect(harness.get("SELECT is_admin FROM users WHERE id = 1")).toEqual({ is_admin: 0 });
+    // Model a second request that passed requireAdmin before the handoff.
+    expect(await removeMember()).toMatchObject({ error: expect.any(String) });
+    expect(harness.get("SELECT status, is_admin FROM users WHERE id = ?", memberId))
+      .toEqual({ status: "active", is_admin: 1 });
+  });
 
   it("deactivates a member with linked history while preserving all records", async () => {
     harness.insert("INSERT INTO activity_log (user_id, action_type) VALUES (?, 'login')", memberId);
