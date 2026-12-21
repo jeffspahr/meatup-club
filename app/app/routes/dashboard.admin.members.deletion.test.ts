@@ -123,6 +123,11 @@ describe("member removal transaction", () => {
     expect(harness.get("SELECT status FROM users WHERE id = ?", memberId)).toEqual({ status: 'active' });
   });
 
+  it("does not confirm re-login when the member no longer exists", async () => {
+    expect(await submit({ _action: "force_reauth", user_id: "999" }))
+      .toEqual({ error: "Member not found" });
+  });
+
   it("prevents self-deactivation", async () => {
     expect(await removeMember('1')).toEqual({ error: 'You cannot deactivate your own account' });
     expect(harness.get("SELECT status, is_admin FROM users WHERE id = 1")).toEqual({ status: 'active', is_admin: 1 });

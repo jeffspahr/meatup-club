@@ -115,6 +115,10 @@ const canRemoveAdmin = `AND (
   )
 )`;
 
+function isValidMemberId(value: FormDataEntryValue | null): value is string {
+  return typeof value === 'string' && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value));
+}
+
 export async function action({ request, context }: Route.ActionArgs) {
   const admin = await requireAdmin(request, context);
   const db = getCloudflareContext(context).env.DB;
@@ -124,7 +128,8 @@ export async function action({ request, context }: Route.ActionArgs) {
   if (actionType === 'invite') {
     const rawEmail = formData.get('email');
     const email = typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : '';
-    const name = formData.get('name');
+    const rawName = formData.get('name');
+    const name = typeof rawName === 'string' ? rawName.trim() || null : null;
     const templateId = formData.get('template_id');
     const rawPhone = String(formData.get('phone_number') || '').trim();
     const normalizedPhone = rawPhone ? normalizePhoneNumber(rawPhone) : null;
@@ -159,7 +164,7 @@ export async function action({ request, context }: Route.ActionArgs) {
       }
 
       // Validate email configuration before creating or promoting the member.
-      const resendApiKey = getCloudflareContext(context).env.RESEND_API_KEY;
+      const resendApiKey = getCloudflareContext(context).env.RESEND_API_KEY?.trim();
 
       let template;
       if (resendApiKey) {
@@ -183,26 +188,37 @@ export async function action({ request, context }: Route.ActionArgs) {
       // A person may have signed in before their invitation was issued.
       if (existingUser) {
         const result = await db
-          .prepare("UPDATE users SET status = 'invited', name = COALESCE(?, name), phone_number = COALESCE(?, phone_number) WHERE id = ? AND status = 'pending'")
-          .bind(name || null, normalizedPhone, existingUser.id)
+          .prepare(`
+            UPDATE users
+            SET status = 'invited', name = COALESCE(?1, name),
+                name_set_by_admin = CASE WHEN ?1 IS NULL THEN name_set_by_admin ELSE 1 END,
+                phone_number = COALESCE(?2, phone_number)
+            WHERE id = ?3 AND status = 'pending'
+          `)
+          .bind(name, normalizedPhone, existingUser.id)
           .run();
         if (result.meta.changes === 0) {
           return { error: 'Member status changed. Please refresh and try again.' };
         }
       } else {
         await db
-          .prepare('INSERT INTO users (email, name, status, phone_number, sms_opt_in) VALUES (?, ?, ?, ?, 0)')
-          .bind(email, name || null, 'invited', normalizedPhone)
+          .prepare('INSERT INTO users (email, name, name_set_by_admin, status, phone_number, sms_opt_in) VALUES (?, ?, ?, ?, ?, 0)')
+          .bind(email, name, name ? 1 : 0, 'invited', normalizedPhone)
           .run();
       }
 
-      if (resendApiKey && template) {
-        const url = new URL(request.url);
-        const acceptLink = `${url.origin}/accept-invite?email=${encodeURIComponent(email)}`;
+      const acceptLink = `${new URL(request.url).origin}/accept-invite?email=${encodeURIComponent(email)}`;
+      if (!resendApiKey) {
+        return {
+          warning: 'Invitation saved. Email delivery is not configured. Share the invite link manually.',
+          inviteLink: acceptLink,
+        };
+      }
 
+      if (template) {
         const emailResult = await sendInviteEmail({
           to: email,
-          inviteeName: (name as string) || null,
+          inviteeName: name,
           inviterName: admin.name || admin.email,
           acceptLink,
           resendApiKey,
@@ -233,7 +249,8 @@ export async function action({ request, context }: Route.ActionArgs) {
 
   if (actionType === 'update') {
     const user_id = formData.get('user_id');
-    const name = formData.get('name');
+    const rawName = formData.get('name');
+    const name = typeof rawName === 'string' ? rawName.trim() || null : null;
     const is_admin = formData.get('is_admin') === 'true';
     const phoneFieldPresent = formData.has('phone_number');
     const rawPhone = String(formData.get('phone_number') || '').trim();
@@ -271,15 +288,24 @@ export async function action({ request, context }: Route.ActionArgs) {
 
       const phoneChanged = desiredPhone !== currentMember.phone_number;
       const guard = is_admin ? '' : canRemoveAdmin;
+      // Saving unrelated fields must not turn a Google-synced name into an override.
+      const profileFields = `
+        name = ?1,
+        name_set_by_admin = CASE
+          WHEN ?1 IS NULL THEN 0
+          WHEN name IS ?1 THEN name_set_by_admin
+          ELSE 1
+        END,
+        is_admin = ?2`;
       const update = phoneChanged
         ? db.prepare(`
             UPDATE users
-            SET name = ?, is_admin = ?, phone_number = ?, sms_opt_in = 0,
+            SET ${profileFields}, phone_number = ?3, sms_opt_in = 0,
                 sms_opt_out_at = NULL, sms_opt_out_source = NULL
-            WHERE id = ? ${guard}
-          `).bind(name || null, is_admin ? 1 : 0, desiredPhone, user_id)
-        : db.prepare(`UPDATE users SET name = ?, is_admin = ? WHERE id = ? ${guard}`)
-            .bind(name || null, is_admin ? 1 : 0, user_id);
+            WHERE id = ?4 ${guard}
+          `).bind(name, is_admin ? 1 : 0, desiredPhone, user_id)
+        : db.prepare(`UPDATE users SET ${profileFields} WHERE id = ?3 ${guard}`)
+            .bind(name, is_admin ? 1 : 0, user_id);
 
       const result = await update.run();
       if (result.meta.changes === 0) {
@@ -295,7 +321,7 @@ export async function action({ request, context }: Route.ActionArgs) {
   if (actionType === 'delete') {
     const userId = formData.get('user_id');
 
-    if (typeof userId !== 'string' || !/^[1-9]\d*$/.test(userId) || !Number.isSafeInteger(Number(userId))) {
+    if (!isValidMemberId(userId)) {
       return { error: 'A valid user ID is required' };
     }
     if (Number(userId) === admin.id) {
@@ -320,14 +346,16 @@ export async function action({ request, context }: Route.ActionArgs) {
   }
 
   if (actionType === 'force_reauth') {
-    const user_id = formData.get('user_id');
-
-    if (!user_id) {
-      return { error: 'User ID is required' };
+    const userId = formData.get('user_id');
+    if (!isValidMemberId(userId)) {
+      return { error: 'A valid user ID is required' };
     }
 
     try {
-      await forceUserReauth(db, Number(user_id));
+      const updated = await forceUserReauth(db, Number(userId));
+      if (!updated) {
+        return { error: 'Member not found' };
+      }
       return { success: 'User will be forced to re-login on their next page load' };
     } catch (err) {
       return { error: 'Failed to force re-authentication' };
