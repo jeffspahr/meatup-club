@@ -5,7 +5,7 @@ import { createLoadContext } from "../lib/router-context";
 import { commitSession, getSession } from "../lib/session.server";
 import { requireActiveUser } from "../lib/auth.server";
 import { loader as oauthCallback } from "./auth.google.callback";
-import { action as inviteMember } from "./dashboard.admin.members";
+import { action as manageMember } from "./dashboard.admin.members";
 import { action as acceptInvite } from "./accept-invite";
 
 async function sessionCookie(values: { userId?: number; email?: string; oauth_state?: string }) {
@@ -38,14 +38,14 @@ describe("membership admission with the canonical schema", () => {
     return createLoadContext({ env: { DB: harness.db, RESEND_API_KEY: resendApiKey } } as never);
   }
 
-  async function sendInvitation(email: string, options: { templateId?: string; resendApiKey?: string } = {}) {
+  async function sendInvitation(email: string, options: { templateId?: string; resendApiKey?: string; name?: string } = {}) {
     const admin = harness.get<{ id: number }>("SELECT id FROM users WHERE email = 'admin@example.com'");
     const adminId = admin?.id ?? harness.insert("INSERT INTO users (email, status, is_admin) VALUES (?, 'active', 1)", "admin@example.com");
-    return inviteMember({
+    return manageMember({
       request: new Request("https://meatup.club/dashboard/admin/members", {
         method: "POST",
         headers: { Cookie: await sessionCookie({ userId: adminId, email: "admin@example.com" }) },
-        body: new URLSearchParams({ _action: "invite", email, name: "Invited Member", template_id: options.templateId ?? "" }),
+        body: new URLSearchParams({ _action: "invite", email, name: options.name ?? "Invited Member", template_id: options.templateId ?? "" }),
       }),
       context: context(options.resendApiKey), params: {},
     } as never);
@@ -76,10 +76,33 @@ describe("membership admission with the canonical schema", () => {
       harness.insert("INSERT INTO users (email, status) VALUES (?, 'pending')", "member@example.com");
     }
     // No provider key or template is required when email sending is disabled.
-    expect(await sendInvitation("  Member@Example.COM  ")).toBeInstanceOf(Response);
+    expect(await sendInvitation("  Member@Example.COM  ")).toMatchObject({
+      warning: expect.stringContaining("Email delivery is not configured"),
+      inviteLink: "https://meatup.club/accept-invite?email=member%40example.com",
+    });
+    expect(fetch).not.toHaveBeenCalled();
     expect(harness.all("SELECT email, status FROM users WHERE email != 'admin@example.com'"))
       .toEqual([{ email: "member@example.com", status: "invited" }]);
     expect((await signIn()).headers.get("Location")).toBe("/accept-invite");
+    expect(harness.get("SELECT name FROM users WHERE email = 'member@example.com'"))
+      .toEqual({ name: "Invited Member" });
+  });
+
+  it("preserves a pending member's admin-set name when no invitation name is supplied", async () => {
+    harness.insert(`INSERT INTO users (email, status, name, name_set_by_admin)
+      VALUES ('member@example.com', 'pending', 'Club Name', 1)`);
+    await sendInvitation("member@example.com", { name: "" });
+    expect((await signIn()).headers.get("Location")).toBe("/accept-invite");
+    expect(harness.get("SELECT name FROM users WHERE email = 'member@example.com'"))
+      .toEqual({ name: "Club Name" });
+  });
+
+  it("keeps inactive accounts ineligible for manual invitations", async () => {
+    harness.insert("INSERT INTO users (email, status) VALUES (?, 'inactive')", "member@example.com");
+    expect(await sendInvitation("member@example.com")).toEqual({ error: "User with this email already exists" });
+    expect(harness.get("SELECT status FROM users WHERE email = 'member@example.com'"))
+      .toEqual({ status: "inactive" });
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("sends invitation email and links using the normalized address", async () => {
@@ -146,7 +169,7 @@ describe("membership admission with the canonical schema", () => {
   it("allows an admin to invite an existing pending account without creating a duplicate", async () => {
     const memberId = harness.insert("INSERT INTO users (email, status) VALUES (?, 'pending')", "member@example.com");
     const adminId = harness.insert("INSERT INTO users (email, status, is_admin) VALUES (?, 'active', 1)", "admin@example.com");
-    const response = await inviteMember({
+    const response = await manageMember({
       request: new Request("https://meatup.club/dashboard/admin/members", {
         method: "POST",
         headers: { Cookie: await sessionCookie({ userId: adminId, email: "admin@example.com" }) },
@@ -154,15 +177,41 @@ describe("membership admission with the canonical schema", () => {
       }),
       context: context(), params: {},
     } as never);
-    expect(response).toBeInstanceOf(Response);
+    expect(response).toMatchObject({ warning: expect.any(String) });
     expect(harness.get("SELECT id, status FROM users WHERE email = ?", "member@example.com"))
       .toEqual({ id: memberId, status: "invited" });
     expect((await signIn()).headers.get("Location")).toBe("/accept-invite");
   });
 
+  it("syncs unchanged names, preserves admin edits, and resumes sync after clearing", async () => {
+    const memberId = harness.insert("INSERT INTO users (email, name) VALUES ('member@example.com', 'Original')");
+    const adminId = harness.insert("INSERT INTO users (email, is_admin) VALUES ('admin@example.com', 1)");
+    const cookie = await sessionCookie({ userId: adminId, email: "admin@example.com" });
+    async function editAndSignIn(name: string, phone: string) {
+      const result = await manageMember({
+        request: new Request("https://meatup.club/dashboard/admin/members", {
+          method: "POST",
+          headers: { Cookie: cookie },
+          body: new URLSearchParams({ _action: "update", user_id: String(memberId), name, phone_number: phone }),
+        }),
+        context: context(), params: {},
+      } as never);
+      expect(result).toBeInstanceOf(Response);
+      expect((await signIn()).headers.get("Location")).toBe("/dashboard");
+      return harness.get("SELECT name FROM users WHERE id = ?", memberId);
+    }
+
+    expect(await editAndSignIn("Original", "555-123-4567")).toEqual({ name: "Member" });
+    expect(await editAndSignIn("Club Name", "555-123-4567")).toEqual({ name: "Club Name" });
+    expect(await editAndSignIn("Club Name", "")).toEqual({ name: "Club Name" });
+    expect(await editAndSignIn("  ", "")).toEqual({ name: "Member" });
+  });
+
   it("preserves active membership on subsequent Google sign-ins", async () => {
     harness.insert("INSERT INTO users (email, status) VALUES (?, 'active')", "member@example.com");
     expect((await signIn()).headers.get("Location")).toBe("/dashboard");
+    expect(harness.get("SELECT name FROM users WHERE email = 'member@example.com'"))
+      .toEqual({ name: "Member" });
     expect(await requireActiveUser(await memberRequest("/dashboard"), context()))
       .toMatchObject({ status: "active" });
   });

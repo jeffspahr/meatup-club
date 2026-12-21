@@ -171,7 +171,7 @@ export default function ProfilePage({ loaderData, actionData }: Route.ComponentP
           </div>
         </div>
         <p className="text-sm text-muted-foreground">
-          Your name and profile picture are synced from your Google account. They will update automatically when you sign in.
+          Your profile picture updates from Google when you sign in. Your name also updates unless an admin has set it for the club.
         </p>
       </Card>
 
