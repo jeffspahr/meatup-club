@@ -107,6 +107,14 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   };
 }
 
+// Check inside the write so concurrent requests cannot remove the last active admin.
+const canRemoveAdmin = `AND (
+  is_admin IS NOT 1 OR status IS NOT 'active' OR EXISTS (
+    SELECT 1 FROM users AS other
+    WHERE other.id != users.id AND other.is_admin = 1 AND other.status = 'active'
+  )
+)`;
+
 export async function action({ request, context }: Route.ActionArgs) {
   const admin = await requireAdmin(request, context);
   const db = getCloudflareContext(context).env.DB;
@@ -262,25 +270,20 @@ export async function action({ request, context }: Route.ActionArgs) {
       }
 
       const phoneChanged = desiredPhone !== currentMember.phone_number;
-      if (phoneChanged) {
-        await db
-          .prepare(`
+      const guard = is_admin ? '' : canRemoveAdmin;
+      const update = phoneChanged
+        ? db.prepare(`
             UPDATE users
-            SET name = ?,
-                is_admin = ?,
-                phone_number = ?,
-                sms_opt_in = 0,
-                sms_opt_out_at = NULL,
-                sms_opt_out_source = NULL
-            WHERE id = ?
-          `)
-          .bind(name || null, is_admin ? 1 : 0, desiredPhone, user_id)
-          .run();
-      } else {
-        await db
-          .prepare('UPDATE users SET name = ?, is_admin = ? WHERE id = ?')
-          .bind(name || null, is_admin ? 1 : 0, user_id)
-          .run();
+            SET name = ?, is_admin = ?, phone_number = ?, sms_opt_in = 0,
+                sms_opt_out_at = NULL, sms_opt_out_source = NULL
+            WHERE id = ? ${guard}
+          `).bind(name || null, is_admin ? 1 : 0, desiredPhone, user_id)
+        : db.prepare(`UPDATE users SET name = ?, is_admin = ? WHERE id = ? ${guard}`)
+            .bind(name || null, is_admin ? 1 : 0, user_id);
+
+      const result = await update.run();
+      if (result.meta.changes === 0) {
+        return { error: 'Member could not be updated. At least one active admin must remain.' };
       }
 
       return redirect('/dashboard/admin/members');
@@ -304,10 +307,10 @@ export async function action({ request, context }: Route.ActionArgs) {
       const result = await db.prepare(`
         UPDATE users SET status = 'inactive', is_admin = 0,
           session_version = session_version + 1
-        WHERE id = ? AND status != 'inactive'
+        WHERE id = ? AND status != 'inactive' ${canRemoveAdmin}
       `).bind(userId).run();
       if (result.meta.changes === 0) {
-        return { error: 'Member not found or already inactive' };
+        return { error: 'Member not found, already inactive, or the last active admin' };
       }
       return redirect('/dashboard/admin/members');
     } catch (err) {
