@@ -4,7 +4,7 @@ Baseline policy (effective 2026-02-23):
 
 - Use `/Users/jspahr/repo/meatup-club/schema.sql` to bootstrap new databases.
 - Legacy pre-baseline migrations were removed from the active tree.
-- The current baseline includes the changes represented by migrations through 2026-09-16.
+- The current baseline includes the changes represented by migrations through 2026-12-21.
 - Add only forward migrations here for changes made after the current baseline snapshot.
 
 Operational rules:
@@ -30,3 +30,9 @@ TABLE` migration if the column already exists; inspect migration history first.
 If rolling back the application, leave the additive column in place. Older code
 does not enforce session generations, so application rollback also removes the
 durable-revocation guarantee until the fixed code is deployed again.
+
+## Admin-set names (20261221)
+
+Apply `20261221_add_admin_name_flag.sql` before deploying the application.
+Existing names continue syncing with Google until edited by an admin. Clearing a
+name restores sync on the next login. Leave the column in place on rollback.
