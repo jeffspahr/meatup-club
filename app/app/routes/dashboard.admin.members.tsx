@@ -561,7 +561,7 @@ export default function AdminMembersPage({ loaderData, actionData }: Route.Compo
 
       {/* Members List */}
       <Card className="sm:overflow-x-auto p-0">
-        <div role="table" aria-label="Members" aria-describedby="member-table-description" className="admin-members-table w-full sm:min-w-6xl divide-y divide-border">
+        <div role="table" aria-label="Members" aria-describedby="member-table-description" className="admin-members-table w-full divide-y divide-border">
           <div id="member-table-description" className="sr-only">
             Member roles, account status, SMS reminder eligibility, join date, and actions
           </div>
