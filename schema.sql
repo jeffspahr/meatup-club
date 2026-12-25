@@ -1,5 +1,5 @@
 -- Meatup.Club canonical schema (fresh install)
--- Snapshot includes the canonical schema through 2026-12-21.
+-- Snapshot includes the canonical schema through 2026-12-25.
 -- Internal D1 tables (_cf_KV, d1_migrations) are intentionally excluded.
 
 PRAGMA foreign_keys = ON;
@@ -72,6 +72,7 @@ CREATE TABLE IF NOT EXISTS restaurants (
   phone_number TEXT,
   reservation_url TEXT,
   menu_url TEXT,
+  menu_highlights TEXT,
   photo_url TEXT,
   google_maps_url TEXT,
   opening_hours TEXT,
