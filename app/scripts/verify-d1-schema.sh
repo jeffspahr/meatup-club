@@ -32,6 +32,10 @@ echo "Verifying the current canonical schema on a fresh local D1 database..."
   --persist-to "$schema_verify_dir/fresh" \
   --file "$app_dir/test/fixtures/current-schema-assertions.sql" >/dev/null
 
+# Parallel migrations must not leave the expected count pinned to an older branch.
+migrations=("$app_dir"/migrations/*.sql)
+sed "s/__MIGRATION_COUNT__/${#migrations[@]}/g" "$app_dir/test/fixtures/migration-assertions.sql" > "$schema_verify_dir/migration-assertions.sql"
+
 echo "Verifying forward migrations from the pre-20260223 schema fixture..."
 "$wrangler" d1 execute meatup-club-db \
   --local \
@@ -43,6 +47,6 @@ echo "Verifying forward migrations from the pre-20260223 schema fixture..."
 "$wrangler" d1 execute meatup-club-db \
   --local \
   --persist-to "$schema_verify_dir/migrations" \
-  --file "$app_dir/test/fixtures/migration-assertions.sql" >/dev/null
+  --file "$schema_verify_dir/migration-assertions.sql" >/dev/null
 
 echo "D1 schema and migration verification passed."

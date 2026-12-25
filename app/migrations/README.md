@@ -13,6 +13,12 @@ Operational rules:
 - Fresh environments: run `wrangler d1 execute ... --file=../schema.sql`. Do not replay migrations whose changes are already represented in that schema snapshot.
 - Do not modify or rewrite applied migration files; add a new migration instead.
 
+## Member meat facts (20261225)
+
+Apply `20261225_add_meat_fact.sql` before deploying. It adds a nullable column
+and assigns steakhouse one-liners only to current active members. Leave the
+column in place on rollback. Do not rerun the seed after members start editing.
+
 ## Session version rollout (20260916)
 
 Apply `20260916_add_user_session_version.sql` to existing environments before
@@ -36,9 +42,3 @@ durable-revocation guarantee until the fixed code is deployed again.
 Apply `20261221_add_admin_name_flag.sql` before deploying the application.
 Existing names continue syncing with Google until edited by an admin. Clearing a
 name restores sync on the next login. Leave the column in place on rollback.
-
-## Member meat facts (20261225)
-
-Apply `20261225_add_meat_fact.sql` before deploying. It adds a nullable column
-and assigns steakhouse one-liners only to current active members. Leave the
-column in place on rollback. Do not rerun the seed after members start editing.
