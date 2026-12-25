@@ -59,6 +59,9 @@ export function createSqliteD1Harness(): SqliteD1Harness {
   const schema = readFileSync(schemaPath, "utf8");
   sqlite.exec(schema);
 
+  // A single SQLite connection cannot start a second transaction while the
+  // first batch is awaiting a statement. Queue batches as D1 does.
+  let previousBatch = Promise.resolve();
   const db: D1LikeDatabase = {
     prepare(sql: string) {
       const statement = sqlite.prepare(sql);
@@ -99,9 +102,12 @@ export function createSqliteD1Harness(): SqliteD1Harness {
       };
     },
     async batch(statements) {
-      sqlite.exec("BEGIN");
-
+      const prior = previousBatch;
+      let release!: () => void;
+      previousBatch = new Promise<void>(resolve => { release = resolve; });
+      await prior;
       try {
+        sqlite.exec("BEGIN");
         const results = [];
         for (const statement of statements) {
           results.push(await statement.run());
@@ -111,6 +117,8 @@ export function createSqliteD1Harness(): SqliteD1Harness {
       } catch (error) {
         sqlite.exec("ROLLBACK");
         throw error;
+      } finally {
+        release();
       }
     },
     withSession() {
