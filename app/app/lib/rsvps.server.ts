@@ -1,11 +1,3 @@
-/**
- * Server-side utilities for RSVP operations.
- *
- * Centralises the upsert-or-insert pattern that was previously
- * duplicated across dashboard.events, api.webhooks.sms, and
- * api.webhooks.email-rsvp.
- */
-
 export interface UpsertRsvpParams {
   db: any;
   eventId: number;
@@ -27,32 +19,21 @@ export async function upsertRsvp({
   comments,
   updatedViaCalendar = false,
 }: UpsertRsvpParams): Promise<"created" | "updated"> {
-  const existing = await db
-    .prepare("SELECT id FROM rsvps WHERE event_id = ? AND user_id = ?")
-    .bind(eventId, userId)
-    .first();
+  // D1 runs the batch in one transaction. changes() reads the preceding
+  // UPDATE, so the insert and activity label agree even for racing first RSVPs.
+  const [update] = await db.batch([
+    db.prepare(`
+      UPDATE rsvps SET
+        status = ?, admin_override = 0, admin_override_by = NULL, admin_override_at = NULL,
+        updated_via_calendar = CASE WHEN ? THEN 1 ELSE updated_via_calendar END,
+        comments = CASE WHEN ? THEN ? ELSE comments END
+      WHERE event_id = ? AND user_id = ?
+    `).bind(status, Number(updatedViaCalendar), Number(comments !== undefined), comments ?? null, eventId, userId),
+    db.prepare(`
+      INSERT INTO rsvps (event_id, user_id, status, comments, admin_override, updated_via_calendar)
+      SELECT ?, ?, ?, ?, 0, ? WHERE changes() = 0
+    `).bind(eventId, userId, status, comments ?? null, Number(updatedViaCalendar)),
+  ]);
 
-  if (existing) {
-    const calendarClause = updatedViaCalendar ? ", updated_via_calendar = 1" : "";
-    const commentsClause = comments !== undefined ? ", comments = ?" : "";
-
-    const sql = `UPDATE rsvps SET status = ?, admin_override = 0, admin_override_by = NULL, admin_override_at = NULL${calendarClause}${commentsClause} WHERE event_id = ? AND user_id = ?`;
-
-    const bindings =
-      comments !== undefined
-        ? [status, comments, eventId, userId]
-        : [status, eventId, userId];
-
-    await db.prepare(sql).bind(...bindings).run();
-    return "updated";
-  }
-
-  const calendarVal = updatedViaCalendar ? 1 : 0;
-  await db
-    .prepare(
-      "INSERT INTO rsvps (event_id, user_id, status, comments, admin_override, updated_via_calendar) VALUES (?, ?, ?, ?, 0, ?)"
-    )
-    .bind(eventId, userId, status, comments ?? null, calendarVal)
-    .run();
-  return "created";
+  return update.meta.changes ? "updated" : "created";
 }
