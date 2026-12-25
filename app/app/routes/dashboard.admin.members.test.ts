@@ -300,8 +300,8 @@ describe("dashboard.admin.members action flows", () => {
     expect((response as Response).status).toBe(302);
     expect(db.runCalls).toContainEqual(
       expect.objectContaining({
-        sql: expect.stringContaining("is_admin = ?2 WHERE id = ?3"),
-        bindArgs: ["Updated Name", 1, "7"],
+        sql: expect.stringContaining("meat_fact = CASE WHEN ?3 THEN ?4 ELSE meat_fact END WHERE id = ?5"),
+        bindArgs: ["Updated Name", 1, 0, null, "7"],
       })
     );
   });
@@ -323,8 +323,8 @@ describe("dashboard.admin.members action flows", () => {
 
     expect(response).toBeInstanceOf(Response);
     expect(db.runCalls).toContainEqual({
-      sql: expect.stringContaining("phone_number = ?3, sms_opt_in = 0, sms_opt_out_at = NULL, sms_opt_out_source = NULL WHERE id = ?4"),
-      bindArgs: ["Updated Name", 0, "+15551234567", "7"],
+      sql: expect.stringContaining("phone_number = ?5, sms_opt_in = 0, sms_opt_out_at = NULL, sms_opt_out_source = NULL WHERE id = ?6"),
+      bindArgs: ["Updated Name", 0, 0, null, "+15551234567", "7"],
     });
   });
 

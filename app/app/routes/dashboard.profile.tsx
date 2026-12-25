@@ -4,6 +4,8 @@ import { requireActiveUser } from "../lib/auth.server";
 import { normalizePhoneNumber } from "../lib/sms.server";
 import { prepareSmsConsentEvent } from "../lib/sms-consent.server";
 import { PageHeader, Card, UserAvatar, Badge, Alert, Button } from "~/components/ui";
+import { MeatFactField } from "~/components/MeatFactField";
+import { parseMeatFact } from "~/lib/meat-fact";
 import { getCloudflareContext } from "~/lib/router-context";
 
 export async function loader({ request, context }: Route.LoaderArgs) {
@@ -16,6 +18,22 @@ export async function action({ request, context }: Route.ActionArgs) {
   const db = getCloudflareContext(context).env.DB;
   const formData = await request.formData();
   const actionType = formData.get('_action');
+
+  if (actionType === 'update_meat_fact') {
+    const parsed = parseMeatFact(formData.get('meat_fact'));
+    if ('error' in parsed) return { error: parsed.error };
+
+    try {
+      const result = await db.prepare("UPDATE users SET meat_fact = ? WHERE id = ? AND status = 'active'")
+        .bind(parsed.fact, user.id).run();
+      if (result.meta.changes === 0) {
+        return { error: 'Your account changed. Refresh and try again.' };
+      }
+      return { success: 'Meat fact saved.' };
+    } catch {
+      return { error: 'Could not save your meat fact. Please try again.' };
+    }
+  }
 
   if (actionType === 'update_notifications') {
     const notifyPollUpdates = formData.get('notify_poll_updates') === 'on' ? 1 : 0;
@@ -173,6 +191,11 @@ export default function ProfilePage({ loaderData, actionData }: Route.ComponentP
         <p className="text-sm text-muted-foreground">
           Your profile picture updates from Google when you sign in. Your name also updates unless an admin has set it for the club.
         </p>
+        <Form method="post" className="mt-4 space-y-3">
+          <input type="hidden" name="_action" value="update_meat_fact" />
+          <MeatFactField key={user.meat_fact} fact={user.meat_fact} />
+          <Button variant="primary" type="submit">Save meat fact</Button>
+        </Form>
       </Card>
 
       {/* Notification Preferences */}

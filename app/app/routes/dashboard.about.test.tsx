@@ -103,8 +103,8 @@ describe("dashboard.about route", () => {
           {...({
             loaderData: {
               members: [
-                { id: 2, email: "alice@example.com", name: "Alice Brown", picture: null, is_admin: 1 },
-                { id: 3, email: "bob@example.com", name: "Bob Carter", picture: null, is_admin: 0 },
+                { id: 2, email: "alice@example.com", name: "Alice Brown", picture: null, is_admin: 1, meat_fact: "Brisket fan." },
+                { id: 3, email: "bob@example.com", name: "Bob Carter", picture: null, is_admin: 0, meat_fact: null },
               ],
               content: [
                 {
@@ -152,6 +152,8 @@ describe("dashboard.about route", () => {
     expect(screen.getByText("Members (2)")).toBeInTheDocument();
     expect(screen.getByText("Alice Brown")).toBeInTheDocument();
     expect(screen.getByText("Bob Carter")).toBeInTheDocument();
+    expect(screen.getByText("Brisket fan.")).toBeInTheDocument();
+    expect(screen.queryByText("undefined")).not.toBeInTheDocument();
     expect(screen.getByText("Admin")).toBeInTheDocument();
 
     expect(screen.getByText("Everything you need to know about our quarterly steakhouse adventures")).toBeInTheDocument();

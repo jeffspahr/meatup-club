@@ -24,7 +24,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const [contentResult, membersResult] = await Promise.all([
     db.prepare('SELECT * FROM site_content ORDER BY id ASC').all(),
     db
-      .prepare('SELECT id, email, name, picture, is_admin FROM users WHERE status = ?')
+      .prepare('SELECT id, email, name, picture, is_admin, meat_fact FROM users WHERE status = ?')
       .bind('active')
       .all(),
   ]);
@@ -61,18 +61,18 @@ export default function AboutPage({ loaderData }: Route.ComponentProps) {
         <h2 className="section-heading mb-4">
           Members ({members.length})
         </h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-1">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {members.map((member) => (
-            <Card key={member.id} hover className="px-2 py-1">
-              <div className="flex items-center gap-3">
+            <Card key={member.id} hover className="p-4">
+              <div className="flex items-start gap-3">
                 <UserAvatar
                   src={member.picture}
                   name={member.name}
                   email={member.email}
                   size="sm"
                 />
-                <div className="flex-1">
-                  <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                  <div className="flex flex-wrap items-center gap-2">
                     <h3 className="font-semibold text-foreground">
                       {member.name || 'No name'}
                     </h3>
@@ -80,6 +80,9 @@ export default function AboutPage({ loaderData }: Route.ComponentProps) {
                       <Badge variant="accent">Admin</Badge>
                     ) : null}
                   </div>
+                  {member.meat_fact && (
+                    <p className="mt-1 text-sm text-muted-foreground">{member.meat_fact}</p>
+                  )}
                 </div>
               </div>
             </Card>

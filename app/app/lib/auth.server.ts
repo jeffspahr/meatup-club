@@ -4,6 +4,7 @@ import { getUserByEmail, isUserActive } from "./db.server";
 import { getCloudflareContext } from "~/lib/router-context";
 
 export type AuthUser = {
+  meat_fact?: string | null;
   id: number;
   email: string;
   name: string | null;
