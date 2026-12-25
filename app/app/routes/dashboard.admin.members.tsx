@@ -21,6 +21,10 @@ type MemberSmsStatus = {
 };
 
 function getMemberSmsStatus(member: Member): MemberSmsStatus {
+  if (member.status === 'inactive') {
+    return { label: 'Inactive', detail: 'Not eligible', variant: 'muted', title: 'Inactive members do not receive SMS reminders.' };
+  }
+
   if (!member.phone_number) {
     return {
       label: "No number",
@@ -70,7 +74,7 @@ function MemberSmsStatusCell({ member }: { member: Member }) {
   const smsStatus = getMemberSmsStatus(member);
 
   return (
-    <td className="px-6 py-4 whitespace-nowrap">
+    <div role="cell" data-label="SMS" className="px-6 py-4 whitespace-nowrap">
       <div
         className="flex flex-col items-start gap-1"
         title={smsStatus.title}
@@ -79,7 +83,7 @@ function MemberSmsStatusCell({ member }: { member: Member }) {
         <Badge variant={smsStatus.variant}>{smsStatus.label}</Badge>
         <span className="text-xs text-muted-foreground">{smsStatus.detail}</span>
       </div>
-    </td>
+    </div>
   );
 }
 
@@ -103,6 +107,18 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   };
 }
 
+// Check inside the write so concurrent requests cannot remove the last active admin.
+const canRemoveAdmin = `AND (
+  is_admin IS NOT 1 OR status IS NOT 'active' OR EXISTS (
+    SELECT 1 FROM users AS other
+    WHERE other.id != users.id AND other.is_admin = 1 AND other.status = 'active'
+  )
+)`;
+
+function isValidMemberId(value: FormDataEntryValue | null): value is string {
+  return typeof value === 'string' && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value));
+}
+
 export async function action({ request, context }: Route.ActionArgs) {
   const admin = await requireAdmin(request, context);
   const db = getCloudflareContext(context).env.DB;
@@ -112,7 +128,8 @@ export async function action({ request, context }: Route.ActionArgs) {
   if (actionType === 'invite') {
     const rawEmail = formData.get('email');
     const email = typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : '';
-    const name = formData.get('name');
+    const rawName = formData.get('name');
+    const name = typeof rawName === 'string' ? rawName.trim() || null : null;
     const templateId = formData.get('template_id');
     const rawPhone = String(formData.get('phone_number') || '').trim();
     const normalizedPhone = rawPhone ? normalizePhoneNumber(rawPhone) : null;
@@ -147,7 +164,7 @@ export async function action({ request, context }: Route.ActionArgs) {
       }
 
       // Validate email configuration before creating or promoting the member.
-      const resendApiKey = getCloudflareContext(context).env.RESEND_API_KEY;
+      const resendApiKey = getCloudflareContext(context).env.RESEND_API_KEY?.trim();
 
       let template;
       if (resendApiKey) {
@@ -171,26 +188,37 @@ export async function action({ request, context }: Route.ActionArgs) {
       // A person may have signed in before their invitation was issued.
       if (existingUser) {
         const result = await db
-          .prepare("UPDATE users SET status = 'invited', name = COALESCE(?, name), phone_number = COALESCE(?, phone_number) WHERE id = ? AND status = 'pending'")
-          .bind(name || null, normalizedPhone, existingUser.id)
+          .prepare(`
+            UPDATE users
+            SET status = 'invited', name = COALESCE(?1, name),
+                name_set_by_admin = CASE WHEN ?1 IS NULL THEN name_set_by_admin ELSE 1 END,
+                phone_number = COALESCE(?2, phone_number)
+            WHERE id = ?3 AND status = 'pending'
+          `)
+          .bind(name, normalizedPhone, existingUser.id)
           .run();
         if (result.meta.changes === 0) {
           return { error: 'Member status changed. Please refresh and try again.' };
         }
       } else {
         await db
-          .prepare('INSERT INTO users (email, name, status, phone_number, sms_opt_in) VALUES (?, ?, ?, ?, 0)')
-          .bind(email, name || null, 'invited', normalizedPhone)
+          .prepare('INSERT INTO users (email, name, name_set_by_admin, status, phone_number, sms_opt_in) VALUES (?, ?, ?, ?, ?, 0)')
+          .bind(email, name, name ? 1 : 0, 'invited', normalizedPhone)
           .run();
       }
 
-      if (resendApiKey && template) {
-        const url = new URL(request.url);
-        const acceptLink = `${url.origin}/accept-invite?email=${encodeURIComponent(email)}`;
+      const acceptLink = `${new URL(request.url).origin}/accept-invite?email=${encodeURIComponent(email)}`;
+      if (!resendApiKey) {
+        return {
+          warning: 'Invitation saved. Email delivery is not configured. Share the invite link manually.',
+          inviteLink: acceptLink,
+        };
+      }
 
+      if (template) {
         const emailResult = await sendInviteEmail({
           to: email,
-          inviteeName: (name as string) || null,
+          inviteeName: name,
           inviterName: admin.name || admin.email,
           acceptLink,
           resendApiKey,
@@ -221,7 +249,8 @@ export async function action({ request, context }: Route.ActionArgs) {
 
   if (actionType === 'update') {
     const user_id = formData.get('user_id');
-    const name = formData.get('name');
+    const rawName = formData.get('name');
+    const name = typeof rawName === 'string' ? rawName.trim() || null : null;
     const is_admin = formData.get('is_admin') === 'true';
     const phoneFieldPresent = formData.has('phone_number');
     const rawPhone = String(formData.get('phone_number') || '').trim();
@@ -258,25 +287,29 @@ export async function action({ request, context }: Route.ActionArgs) {
       }
 
       const phoneChanged = desiredPhone !== currentMember.phone_number;
-      if (phoneChanged) {
-        await db
-          .prepare(`
+      const guard = is_admin ? '' : canRemoveAdmin;
+      // Saving unrelated fields must not turn a Google-synced name into an override.
+      const profileFields = `
+        name = ?1,
+        name_set_by_admin = CASE
+          WHEN ?1 IS NULL THEN 0
+          WHEN name IS ?1 THEN name_set_by_admin
+          ELSE 1
+        END,
+        is_admin = ?2`;
+      const update = phoneChanged
+        ? db.prepare(`
             UPDATE users
-            SET name = ?,
-                is_admin = ?,
-                phone_number = ?,
-                sms_opt_in = 0,
-                sms_opt_out_at = NULL,
-                sms_opt_out_source = NULL
-            WHERE id = ?
-          `)
-          .bind(name || null, is_admin ? 1 : 0, desiredPhone, user_id)
-          .run();
-      } else {
-        await db
-          .prepare('UPDATE users SET name = ?, is_admin = ? WHERE id = ?')
-          .bind(name || null, is_admin ? 1 : 0, user_id)
-          .run();
+            SET ${profileFields}, phone_number = ?3, sms_opt_in = 0,
+                sms_opt_out_at = NULL, sms_opt_out_source = NULL
+            WHERE id = ?4 ${guard}
+          `).bind(name, is_admin ? 1 : 0, desiredPhone, user_id)
+        : db.prepare(`UPDATE users SET ${profileFields} WHERE id = ?3 ${guard}`)
+            .bind(name, is_admin ? 1 : 0, user_id);
+
+      const result = await update.run();
+      if (result.meta.changes === 0) {
+        return { error: 'Member could not be updated. At least one active admin must remain.' };
       }
 
       return redirect('/dashboard/admin/members');
@@ -286,37 +319,43 @@ export async function action({ request, context }: Route.ActionArgs) {
   }
 
   if (actionType === 'delete') {
-    const user_id = formData.get('user_id');
+    const userId = formData.get('user_id');
 
-    if (!user_id) {
-      return { error: 'User ID is required' };
+    if (!isValidMemberId(userId)) {
+      return { error: 'A valid user ID is required' };
+    }
+    if (Number(userId) === admin.id) {
+      return { error: 'You cannot deactivate your own account' };
     }
 
     try {
-      // History can prevent the final user deletion. Roll back participation
-      // changes too, including other members' votes on this user's suggestions.
-      await db.batch([
-        db.prepare('DELETE FROM restaurant_votes WHERE user_id = ?').bind(user_id),
-        db.prepare('DELETE FROM date_votes WHERE user_id = ?').bind(user_id),
-        db.prepare('DELETE FROM date_suggestions WHERE user_id = ?').bind(user_id),
-        db.prepare('DELETE FROM users WHERE id = ?').bind(user_id),
-      ]);
-
+      // Preserve participation and authorship while revoking access and cookies.
+      const result = await db.prepare(`
+        UPDATE users SET status = 'inactive', is_admin = 0,
+          session_version = session_version + 1
+        WHERE id = ? AND status != 'inactive' ${canRemoveAdmin}
+      `).bind(userId).run();
+      if (result.meta.changes === 0) {
+        return { error: 'Member not found, already inactive, or the last active admin' };
+      }
       return redirect('/dashboard/admin/members');
     } catch (err) {
-      return { error: 'Failed to remove member. No changes were saved. Members with linked activity or authored records cannot be deleted.' };
+      logErrorEvent('member_deactivation_failed', err);
+      return { error: 'Failed to deactivate member. No changes were saved.' };
     }
   }
 
   if (actionType === 'force_reauth') {
-    const user_id = formData.get('user_id');
-
-    if (!user_id) {
-      return { error: 'User ID is required' };
+    const userId = formData.get('user_id');
+    if (!isValidMemberId(userId)) {
+      return { error: 'A valid user ID is required' };
     }
 
     try {
-      await forceUserReauth(db, Number(user_id));
+      const updated = await forceUserReauth(db, Number(userId));
+      if (!updated) {
+        return { error: 'Member not found' };
+      }
       return { success: 'User will be forced to re-login on their next page load' };
     } catch (err) {
       return { error: 'Failed to force re-authentication' };
@@ -329,6 +368,8 @@ export async function action({ request, context }: Route.ActionArgs) {
 export default function AdminMembersPage({ loaderData, actionData }: Route.ComponentProps) {
   const { members, templates } = loaderData;
   const [showAddForm, setShowAddForm] = useState(false);
+  const [showInactive, setShowInactive] = useState(false);
+  const visibleMembers = members.filter(member => showInactive || member.status !== 'inactive');
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editData, setEditData] = useState({
     user_id: 0,
@@ -379,7 +420,7 @@ export default function AdminMembersPage({ loaderData, actionData }: Route.Compo
   }, [actionData, navigation.state]);
 
   function handleDelete(memberId: number) {
-    if (!confirmAction('Are you sure you want to remove this member? This will also delete all their votes and suggestions.')) {
+    if (!confirmAction('Deactivate this member? They will lose access to the club. Their history, votes, and RSVPs will be preserved.')) {
       return;
     }
 
@@ -405,7 +446,7 @@ export default function AdminMembersPage({ loaderData, actionData }: Route.Compo
     <main className="page-main page-main-wide">
       <PageHeader
         title="Member Management"
-        description={`Total members: ${members.length}`}
+        description={`${visibleMembers.length} ${visibleMembers.length === 1 ? 'member' : 'members'}`}
         actions={
           <Button
             onClick={() => setShowAddForm(!showAddForm)}
@@ -536,42 +577,52 @@ export default function AdminMembersPage({ loaderData, actionData }: Route.Compo
         </Card>
       )}
 
+      <label className="mb-4 flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={showInactive}
+          onChange={event => setShowInactive(event.target.checked)}
+          className="h-4 w-4 accent-accent"
+        />
+        Show inactive members
+      </label>
+
       {/* Members List */}
-      <Card className="overflow-x-auto p-0">
-        <table className="w-full min-w-6xl divide-y divide-border">
-          <caption className="sr-only">
+      <Card className="sm:overflow-x-auto p-0">
+        <div role="table" aria-label="Members" aria-describedby="member-table-description" className="admin-members-table w-full divide-y divide-border">
+          <div id="member-table-description" className="sr-only">
             Member roles, account status, SMS reminder eligibility, join date, and actions
-          </caption>
-          <thead className="bg-muted">
-            <tr>
-              <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">
+          </div>
+          <div role="rowgroup" className="member-column-headers bg-muted">
+            <div role="row">
+              <div role="columnheader" className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">
                 Member
-              </th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">
+              </div>
+              <div role="columnheader" className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">
                 Email
-              </th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">
+              </div>
+              <div role="columnheader" className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">
                 Role
-              </th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">
+              </div>
+              <div role="columnheader" className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">
                 Status
-              </th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">
+              </div>
+              <div role="columnheader" className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">
                 SMS
-              </th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">
+              </div>
+              <div role="columnheader" className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">
                 Joined
-              </th>
-              <th className="px-6 py-3 text-right text-xs font-medium text-muted-foreground uppercase tracking-wider">
+              </div>
+              <div role="columnheader" className="px-6 py-3 text-right text-xs font-medium text-muted-foreground uppercase tracking-wider">
                 Actions
-              </th>
-            </tr>
-          </thead>
-          <tbody className="bg-card divide-y divide-border">
-            {members.map((member: Member) => (
-              <tr key={member.id}>
+              </div>
+            </div>
+          </div>
+          <div role="rowgroup" className="bg-card divide-y divide-border">
+            {visibleMembers.map((member: Member) => (
+              <div role="row" key={member.id}>
                 {editingId === member.id ? (
-                  <td colSpan={7} className="px-6 py-4">
+                  <div role="cell" aria-colspan={7} className="member-edit-cell px-6 py-4">
                     <Form method="post" className="space-y-4">
                       <input type="hidden" name="_action" value="update" />
                       <input type="hidden" name="user_id" value={editData.user_id} />
@@ -642,7 +693,7 @@ export default function AdminMembersPage({ loaderData, actionData }: Route.Compo
                         </div>
                       </div>
 
-                      <div className="flex gap-3">
+                      <div className="flex flex-wrap gap-3">
                         <Button type="submit">
                           Save Changes
                         </Button>
@@ -655,10 +706,10 @@ export default function AdminMembersPage({ loaderData, actionData }: Route.Compo
                         </Button>
                       </div>
                     </Form>
-                  </td>
+                  </div>
                 ) : (
                   <>
-                    <td className="px-6 py-4 whitespace-nowrap">
+                    <div role="cell" className="px-6 py-4 whitespace-nowrap">
                       <div className="flex items-center">
                         <UserAvatar
                           src={member.picture}
@@ -670,29 +721,31 @@ export default function AdminMembersPage({ loaderData, actionData }: Route.Compo
                           {member.name || 'No name'}
                         </div>
                       </div>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-muted-foreground">
+                    </div>
+                    <div role="cell" data-label="Email" className="px-6 py-4 whitespace-nowrap text-sm text-muted-foreground">
                       {member.email}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
+                    </div>
+                    <div role="cell" data-label="Role" className="px-6 py-4 whitespace-nowrap">
                       {member.is_admin ? (
                         <Badge variant="accent">Admin</Badge>
                       ) : (
                         <Badge variant="muted">Member</Badge>
                       )}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
+                    </div>
+                    <div role="cell" data-label="Status" className="px-6 py-4 whitespace-nowrap">
                       {member.status === 'active' ? (
                         <Badge variant="success">Active</Badge>
+                      ) : member.status === 'inactive' ? (
+                        <Badge variant="muted">Inactive</Badge>
                       ) : (
-                        <Badge variant="warning">Invited</Badge>
+                        <Badge variant="warning">{member.status === 'invited' ? 'Invited' : 'Pending'}</Badge>
                       )}
-                    </td>
+                    </div>
                     <MemberSmsStatusCell member={member} />
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-muted-foreground">
+                    <div role="cell" data-label="Joined" className="px-6 py-4 whitespace-nowrap text-sm text-muted-foreground">
                       {formatDateForDisplay(member.created_at)}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-right text-sm">
+                    </div>
+                    <div role="cell" className="member-actions px-6 py-4 whitespace-nowrap text-right text-sm">
                       <Button
                         variant="ghost"
                         size="sm"
@@ -714,16 +767,17 @@ export default function AdminMembersPage({ loaderData, actionData }: Route.Compo
                         variant="danger"
                         size="sm"
                         onClick={() => handleDelete(member.id)}
+                        disabled={member.status === 'inactive'}
                       >
-                        Remove
+                        Deactivate
                       </Button>
-                    </td>
+                    </div>
                   </>
                 )}
-              </tr>
+              </div>
             ))}
-          </tbody>
-        </table>
+          </div>
+        </div>
       </Card>
     </main>
     </AdminLayout>

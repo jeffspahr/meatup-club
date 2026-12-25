@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./fonts/inter.css";
 @config "../tailwind.config.js";
 
 /* Preserve Tailwind 3's Preflight defaults while moving to Tailwind 4. */
@@ -793,4 +794,87 @@ body {
 ::selection {
   background: rgb(var(--accent) / 0.25);
   color: rgb(var(--foreground));
+}
+
+/* Use labeled cards on phones and anywhere aligned subgrids are unavailable. */
+.admin-members-table .member-column-headers {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.admin-members-table [role="row"] {
+  padding: 1rem 0;
+}
+
+.admin-members-table [role="cell"] {
+  min-width: 0;
+  padding: 0.375rem 1rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.admin-members-table [role="cell"][data-label]::before {
+  content: attr(data-label);
+  display: block;
+  margin-bottom: 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: rgb(var(--muted-foreground));
+}
+
+.admin-members-table .member-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding-top: 0.75rem;
+  text-align: left;
+}
+
+@supports (grid-template-columns: subgrid) {
+  @media (min-width: 40rem) {
+    .admin-members-table {
+      display: grid;
+      min-width: 72rem;
+      grid-template-columns: minmax(max-content, 1fr) minmax(max-content, 1.5fr) repeat(5, max-content);
+    }
+
+    .admin-members-table .member-column-headers {
+      position: static;
+      width: auto;
+      height: auto;
+      overflow: visible;
+      clip-path: none;
+    }
+
+    .admin-members-table [role="rowgroup"],
+    .admin-members-table [role="row"] {
+      display: grid;
+      grid-template-columns: subgrid;
+      grid-column: 1 / -1;
+      padding: 0;
+    }
+
+    .admin-members-table [role="cell"] {
+      padding: 1rem 1.5rem;
+      white-space: nowrap;
+      overflow-wrap: normal;
+    }
+
+    .admin-members-table [role="cell"][data-label]::before {
+      content: none;
+    }
+
+    .admin-members-table .member-actions {
+      display: block;
+      text-align: right;
+    }
+
+    .admin-members-table .member-edit-cell {
+      grid-column: 1 / -1;
+      white-space: normal;
+    }
+  }
 }

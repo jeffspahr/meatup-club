@@ -128,7 +128,7 @@ describe("dashboard.admin.members action flows", () => {
       status: "active",
     } as never);
     vi.mocked(sendInviteEmail).mockResolvedValue({ success: true });
-    vi.mocked(forceUserReauth).mockResolvedValue(undefined);
+    vi.mocked(forceUserReauth).mockResolvedValue(true);
   });
 
   it("requires an email address for member invites", async () => {
@@ -244,8 +244,8 @@ describe("dashboard.admin.members action flows", () => {
       })
     );
     expect(db.runCalls).toContainEqual({
-      sql: "INSERT INTO users (email, name, status, phone_number, sms_opt_in) VALUES (?, ?, ?, ?, 0)",
-      bindArgs: ["member@example.com", "Member", "invited", "+15551234567"],
+      sql: "INSERT INTO users (email, name, name_set_by_admin, status, phone_number, sms_opt_in) VALUES (?, ?, ?, ?, ?, 0)",
+      bindArgs: ["member@example.com", "Member", 1, "invited", "+15551234567"],
     });
   });
 
@@ -300,7 +300,7 @@ describe("dashboard.admin.members action flows", () => {
     expect((response as Response).status).toBe(302);
     expect(db.runCalls).toContainEqual(
       expect.objectContaining({
-        sql: "UPDATE users SET name = ?, is_admin = ? WHERE id = ?",
+        sql: expect.stringContaining("is_admin = ?2 WHERE id = ?3"),
         bindArgs: ["Updated Name", 1, "7"],
       })
     );
@@ -323,7 +323,7 @@ describe("dashboard.admin.members action flows", () => {
 
     expect(response).toBeInstanceOf(Response);
     expect(db.runCalls).toContainEqual({
-      sql: "UPDATE users SET name = ?, is_admin = ?, phone_number = ?, sms_opt_in = 0, sms_opt_out_at = NULL, sms_opt_out_source = NULL WHERE id = ?",
+      sql: expect.stringContaining("phone_number = ?3, sms_opt_in = 0, sms_opt_out_at = NULL, sms_opt_out_source = NULL WHERE id = ?4"),
       bindArgs: ["Updated Name", 0, "+15551234567", "7"],
     });
   });
@@ -349,7 +349,7 @@ describe("dashboard.admin.members action flows", () => {
     expect(db.runCalls).toEqual([]);
   });
 
-  it("deletes a member and their related votes/suggestions before redirecting", async () => {
+  it("deactivates a member before redirecting", async () => {
     const db = createMockDb();
     const request = createRequest({
       _action: "delete",
@@ -365,22 +365,28 @@ describe("dashboard.admin.members action flows", () => {
     expect((response as Response).status).toBe(302);
     expect(db.runCalls).toEqual([
       expect.objectContaining({
-        sql: "DELETE FROM restaurant_votes WHERE user_id = ?",
-        bindArgs: ["7"],
-      }),
-      expect.objectContaining({
-        sql: "DELETE FROM date_votes WHERE user_id = ?",
-        bindArgs: ["7"],
-      }),
-      expect.objectContaining({
-        sql: "DELETE FROM date_suggestions WHERE user_id = ?",
-        bindArgs: ["7"],
-      }),
-      expect.objectContaining({
-        sql: "DELETE FROM users WHERE id = ?",
+        sql: expect.stringContaining("UPDATE users SET status = 'inactive', is_admin = 0, session_version = session_version + 1 WHERE id = ? AND status != 'inactive'"),
         bindArgs: ["7"],
       }),
     ]);
+  });
+
+  it.each(["0", "1.5", "1e2", "9007199254740992"])("rejects invalid re-login ID %s", async id => {
+    const result = await action({
+      request: createRequest({ _action: "force_reauth", user_id: id }),
+      context: createLoadContext({ env: { DB: createMockDb() } } as never),
+    } as never);
+    expect(result).toEqual({ error: "A valid user ID is required" });
+    expect(forceUserReauth).not.toHaveBeenCalled();
+  });
+
+  it("reports a failed re-login write", async () => {
+    vi.mocked(forceUserReauth).mockRejectedValueOnce(new Error("Write failed"));
+    const result = await action({
+      request: createRequest({ _action: "force_reauth", user_id: "7" }),
+      context: createLoadContext({ env: { DB: createMockDb() } } as never),
+    } as never);
+    expect(result).toEqual({ error: "Failed to force re-authentication" });
   });
 
   it("forces reauthentication for the requested user", async () => {

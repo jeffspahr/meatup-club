@@ -40,7 +40,7 @@ describe("ensureUser", () => {
 
     expect(userId).toBe(42);
     expect(db.prepare).toHaveBeenCalledWith(
-      "UPDATE users SET name = ?, picture = ?, requires_reauth = 0 WHERE id = ?"
+      expect.stringContaining("picture = ?, requires_reauth = 0 WHERE id = ?")
     );
     expect(db.prepare).not.toHaveBeenCalledWith(
       expect.stringContaining("status = 'active'")
@@ -115,7 +115,7 @@ describe("db.server helpers", () => {
       })),
     };
 
-    await forceUserReauth(db as never, 42);
+    await expect(forceUserReauth(db as never, 42)).resolves.toBe(true);
 
     expect(run).toHaveBeenCalledTimes(1);
   });

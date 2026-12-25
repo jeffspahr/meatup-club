@@ -411,3 +411,109 @@ Acceptance: session generations remain revoked after fresh logins, retain the me
 
 Results: 878 tests in 105 files, coverage gates, lint, secret scan, typecheck, local D1 baseline and migration chain, and production builds pass. Browser verification initially timed out opening the event form; a fresh-fixture rerun passed all 12 browser journeys. Repeated diagnostics exposed fixture-name collisions, recorded separately in lessons. Independently upgraded exact current-main schema: ordinary generation zero, pending revocation one, new-account default zero, foreign keys clean. Retargeted PR will receive required GitHub CI before handoff.
 - [ ] Coordinate production migration before merge/deployment; no production writes authorized by this preparation.
+
+## Admin SMS audience and feedback — 2026-09-16
+
+Acceptance: before sending, admins can see the selected recipient count and names and confirm the audience; sending, success, zero-recipient and failure feedback appears beside the event's button. Preserve explicit recipient selection and all SMS consent rules.
+
+- [x] Inspect current-main form, sender filters and screenshot report.
+- [x] Design: extract an event-scoped fetcher form, derive the audience from existing loader data, and confirm sends using the existing confirmation helper.
+- [x] Implement recipient preview and local send feedback.
+- [x] Add regression coverage for selection, confirmation, pending state, success/failure and event isolation.
+- [x] Verify full tests, typecheck, lint, build and browser layout.
+- [x] Publish a DCO-signed PR.
+
+Working notes: original checkout has unrelated edits and stale source; implementation isolated from current main in a separate worktree. Pending means no RSVP row/status, so existing Yes/No/Maybe responses are excluded. Provider acceptance is not delivery confirmation. No live texts are needed for verification.
+
+Results: extracted `AdminEventSmsForm` uses a separate fetcher per event, shows an audience preview and explicit confirmation, and renders sending/results beside the submit button. Selection remains controlled across revalidation; no React effects added. The server still rechecks eligibility and reports actual accepted counts. UI preview is a snapshot, not a guarantee if eligibility changes before submission.
+
+Verification: Node 24; all 901 tests passed, including 14 admin SMS component regressions; lint, secret-fixture scan, typecheck and production build passed. Chromium admin SMS browser regression passed against local D1, including audience switching and cancelling confirmation with no POST. Screenshot updated at `docs/screenshots/event-sms-admin.png` and visually reviewed. No server recipient logic, migrations, production writes or live SMS sends changed/performed.
+
+Published PR #338: https://github.com/jeffspahr/meatup-club/pull/338. GitHub reports mergeable; required application and browser CI checks are running.
+
+## Admin members mobile layout (2026-11-07)
+
+Acceptance: all member details and actions fit a 320px phone without horizontal scrolling; desktop retains its table; editing remains usable.
+
+- [x] Inspect current implementation and shared layout.
+- [x] Implement stacked mobile member rows.
+- [x] Verify browser widths, editing, lint, tests, typecheck, and build.
+- [ ] Open a focused DCO-signed PR.
+
+Working notes: current main already has a scroll container around a minimum-width seven-column table. Use one responsive table and existing handlers, without duplicating forms or introducing effects. Original checkout has unrelated edits; isolated worktree starts at origin/main.
+
+Results: scoped phone-only stacked rows retain desktop columns, explicit table semantics, and existing mutation handlers. Lint, typecheck, all 931 tests, production build, and six Playwright checks (320/390/1280px in Chromium and iPhone WebKit) passed. Screenshot visually reviewed. Independent diff review found no actionable issues. Verification ran with host Node 26; CI uses the repository Node 24 version.
+
+
+## Member removal failure (2026-11-07)
+
+Acceptance: admins can remove membership with linked history under the selected retention policy; failures are atomic and authorization remains enforced.
+- [x] Inspect current-main removal and schema dependencies.
+- [x] Confirm retention policy and implement minimal fix.
+- [x] Add real-schema regression tests.
+- [x] Verify tests, typecheck, lint and build.
+- [x] Publish DCO-signed PR #375: https://github.com/jeffspahr/meatup-club/pull/375.
+
+Working notes: isolated from unrelated original checkout edits at main 57c9e80. Current deletion safely rolls back but rejects non-cascading references, including login activity. User selected deactivation with preserved history. Set inactive, clear admin privileges and increment session generation in one update; preserve all participation. Show inactive status and block queued event emails. No migration needed.
+
+Review checkpoint: guard invitation acceptance against concurrent deactivation. Email already in flight cannot be recalled. Inactive accounts remain visible to admins and cannot accept prior invitations; reactivation UI is outside this fix.
+
+Results: removal deactivates membership, clears admin privileges and revokes old sessions while preserving every linked record. Inactive landing/status copy and SMS eligibility are explicit. Queued event mail checks membership; invitation acceptance cannot overwrite concurrent deactivation. Verification on Node 24: 950 tests with coverage, typecheck, lint, secret scan, fresh/upgrade D1 checks and production build passed. Six Chromium/iPhone WebKit member-page checks passed; mobile screenshot reviewed. No new effects, migration, production mutation or deployment. Publish PR after signed commit; no reactivation UI added.
+
+
+## Hide inactive members by default (2026-11-08)
+Acceptance: inactive rows are hidden initially; admins can toggle them visible; active, invited and pending rows remain visible. Counts match visible rows.
+- [x] Inspect member table and existing component tests.
+- [x] Implement derived filtering and accessible checkbox.
+- [x] Verify component regressions, full tests, typecheck, lint and build.
+- [x] Publish signed PR #380: https://github.com/jeffspahr/meatup-club/pull/380.
+
+Results: inactive rows hidden by default, with an accessible show-inactive checkbox and matching visible/total counts. Filtering is derived during render, with no new effects. Node 24 verification: 1,029 tests, typecheck, lint, build and mobile browser check passed; screenshot reviewed. No data or schema changes.
+
+
+## Member page loading stall (2026-11-08)
+Acceptance: slow profile-photo responses must not keep member pages loading; all rows and actions remain available. Preserve membership data and existing layout.
+- [x] Inspect route, CSS, avatar and live page timing.
+- [x] Reproduce slow-image behavior in Chromium and mobile WebKit.
+- [x] Apply smallest verified fix and regression coverage.
+- [x] Run full tests, lint, typecheck, build and browser checks.
+- [x] Publish focused signed PR #381: https://github.com/jeffspahr/meatup-club/pull/381.
+Working notes: live desktop baseline is 131 ms document / 357–490 ms load; user reports one member appears while loading pauses. External avatar fetches are eager. Distinguish page load completion from row availability. Existing tasks/todo.md edits belong to another task and must remain uncommitted by this task.
+
+Diagnosis: stalled eager avatars hold the document load event in both browsers while all rows are already rendered. At 390px, the first row starts around y698 and is 437px tall, so only one fits above the fold. Lazy loading alone passed Chromium but still held load in WebKit with only the avatar request pending. Fix: render initials through SSR/hydration and create optional photos after document load; retain lazy loading, async decode and explicit dimensions. New effect is external sync with window load, removes its listener on unmount, and adds no effect chain.
+
+Results: Node 24 verification passed 1,030 tests, typecheck, lint, production build and all eight Chromium/iPhone WebKit member-page browser checks. Independent review found no actionable issues. No schema or membership changes; no production deployment. UI layout unchanged; optional photos appear after document load.
+
+
+## Member count and Safari follow-up (2026-11-08)
+Acceptance: header counts only displayed members; investigate reported iPhone Safari delay on deployed PR381 without treating a matching simulation as confirmed user root cause.
+- [x] Confirm PR381 merged and production deployment successful.
+- [x] Correct visible-member count and component expectations.
+- [x] Run production-SSR mobile WebKit experiments; actual iPhone delay remains unresolved.
+- [x] Verify count behavior.
+- [x] Publish count PR #382: https://github.com/jeffspahr/meatup-club/pull/382.
+Working notes: device is iPhone Safari. Prior avatar fix did not resolve the reported delay. Existing task-note replacement belongs to another task and must remain untouched in commits.
+
+Results: count shows only the visible population with correct singular/plural. Node24: 1,030 tests, typecheck, lint, build, and 390px WebKit member-page check pass. Screenshot reviewed. Local production SSR with ten synthetic members: load127ms, FCP130ms, all rows156ms; client navigation80–97ms. Holding font/app CSS artificially delays whole rendering, not individual member data. No additional performance change is justified by these tests. Need real-device recording/trace to identify the user's remaining pause.
+
+## Remove external font loading stalls (2026-11-08)
+Acceptance: Members renders and its controls work in iPhone WebKit even when external font services never respond. Keep Inter typography by serving fonts locally. User's reported 30-second delay is accepted; no recording required.
+- [x] Inspect remaining critical dependencies and existing WebKit timings.
+- [x] Add browser regression and demonstrate pre-fix failure.
+- [x] Self-host Inter and remove the external blocking stylesheet.
+- [x] Run browser regression, full tests, typecheck, lint, and build.
+- [x] Review and publish signed PR #383: https://github.com/jeffspahr/meatup-club/pull/383.
+Working notes: holding Google Fonts CSS delayed FCP/DCL/load by the full injected delay. This establishes a blocking path, not proof of the user's network conditions. Preserve unrelated working tasks/todo.md content.
+
+Results: pre-fix iPhone WebKit failed the 3-second load assertion with external fonts held indefinitely; after fix all 10 Chromium/WebKit member checks pass, including edit/cancel with external fonts unavailable. Full 1,030 tests, typecheck, lint, and build pass. Font subsets retain Unicode coverage and 48KB Latin download; Vite fingerprints assets. Independent review passed; license also served publicly. Actual phone timing remains unmeasured; no production deployment performed.
+
+## Partial mobile member rendering (2026-11-08)
+Acceptance: every member's full details and actions remain rendered and reachable on mobile through scrolling and delayed photos; preserve desktop layout and edit behavior.
+- [x] Inspect screenshot cutoff, deployed DOM, and synchronous row rendering.
+- [x] Replace mobile table painting path with normal-flow layout without duplicate forms.
+- [x] Add multi-member mobile regression covering every field and action during pending photos.
+- [x] Run full tests, typecheck, lint, build, and browser checks.
+- [x] Review and publish signed PR #384: https://github.com/jeffspahr/meatup-club/pull/384.
+Working notes: screenshot stops after SMS before Joined/actions. Current deployed code inserts photo only after document load; live DOM contains all ten rows. Avoid treating this as per-member data fetching. Safari table rendering is a plausible cause, not a proven physical-device diagnosis. Preserve unrelated working task notes.
+
+Results: one accessible table tree uses normal-flow mobile cards and aligned desktop grid columns, without native table painting or mobile nested overflow. Full 1,030 tests, typecheck, lint, build, ten browser checks pass; both desktop browser checks rerun after intrinsic column-width correction. Mobile/desktop screenshots inspected and independent review passed. Regression verifies complete row geometry and all controls while photos remain pending, but does not reproduce physical-iPhone compositor blanking. No production deployment.

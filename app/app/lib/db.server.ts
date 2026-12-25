@@ -17,10 +17,13 @@ export async function ensureUser(
     .first();
 
   if (existing) {
-    // Update name and picture from OAuth on every login (keep them synced)
-    // Also clear requires_reauth flag after successful login
+    // Keep Google profile sync unless an admin has supplied a club name.
     await db
-      .prepare("UPDATE users SET name = ?, picture = ?, requires_reauth = 0 WHERE id = ?")
+      .prepare(`
+        UPDATE users
+        SET name = CASE WHEN name_set_by_admin = 1 THEN name ELSE ? END,
+            picture = ?, requires_reauth = 0 WHERE id = ?
+      `)
       .bind(name || null, picture || null, existing.id)
       .run();
 
@@ -57,9 +60,10 @@ export async function isUserActive(
 export async function forceUserReauth(
   db: D1Database,
   userId: number
-): Promise<void> {
-  await db
+): Promise<boolean> {
+  const result = await db
     .prepare("UPDATE users SET requires_reauth = 1, session_version = session_version + 1 WHERE id = ?")
     .bind(userId)
     .run();
+  return result.meta.changes === 1;
 }

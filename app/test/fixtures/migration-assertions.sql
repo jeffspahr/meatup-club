@@ -54,7 +54,7 @@ FROM pragma_index_list('poll_sms_deliveries')
 WHERE name = 'idx_poll_sms_deliveries_provider_sid' AND "unique" = 1;
 
 INSERT INTO migration_verification (passed)
-SELECT CASE WHEN COUNT(*) = 8 THEN 1 ELSE 0 END
+SELECT CASE WHEN COUNT(*) = 9 THEN 1 ELSE 0 END
 FROM d1_migrations;
 
 INSERT INTO migration_verification (passed)
@@ -65,5 +65,10 @@ WHERE name = 'session_version' AND "notnull" = 1 AND dflt_value = '0';
 INSERT INTO migration_verification (passed)
 SELECT CASE WHEN COUNT(*) = 0 THEN 1 ELSE 0 END
 FROM users WHERE session_version != 0 OR session_version IS NULL;
+
+INSERT INTO migration_verification (passed)
+SELECT CASE WHEN COUNT(*) = 1 THEN 1 ELSE 0 END
+FROM pragma_table_info('users')
+WHERE name = 'name_set_by_admin' AND "notnull" = 1 AND dflt_value = '0';
 
 DROP TABLE migration_verification;
