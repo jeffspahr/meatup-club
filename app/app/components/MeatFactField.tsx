@@ -1,6 +1,9 @@
+import { useHydrated } from "~/lib/use-hydrated";
 import { MEAT_FACT_LIMIT } from "~/lib/meat-fact";
 
 export function MeatFactField({ fact }: { fact?: string | null }) {
+  // Hydrating a prefilled textarea can overwrite input typed before React attaches.
+  const hydrated = useHydrated();
   return (
     <div>
       <label htmlFor="meat_fact" className="block text-sm font-medium text-foreground mb-1">
@@ -10,6 +13,7 @@ export function MeatFactField({ fact }: { fact?: string | null }) {
         id="meat_fact"
         name="meat_fact"
         defaultValue={fact ?? ""}
+        readOnly={!!fact && !hydrated}
         maxLength={MEAT_FACT_LIMIT}
         rows={2}
         aria-describedby="meat-fact-help"
