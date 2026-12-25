@@ -43,6 +43,23 @@ describe("dashboard RSVP action", () => {
     });
   });
 
+  it("records one creation and one update without dropping an omitted comment", async () => {
+    const results = await Promise.all([
+      submit({ comments: "Running late" }),
+      submit({ status: "maybe" }),
+    ]);
+    expect(results).toEqual(Array(2).fill({ ok: true, performedAction: "rsvp" }));
+    expect(harness.all("SELECT status, comments FROM rsvps")).toEqual([
+      { status: "maybe", comments: "Running late" },
+    ]);
+    expect(harness.all("SELECT action_type FROM activity_log ORDER BY action_type")).toEqual([
+      { action_type: "rsvp" }, { action_type: "update_rsvp" },
+    ]);
+
+    await submit({ comments: "" });
+    expect(harness.get("SELECT comments FROM rsvps")).toEqual({ comments: null });
+  });
+
   it.each(["accepted", "YES", "unknown"])("rejects invalid status %s without overwriting the RSVP", async status => {
     harness.sqlite.exec("INSERT INTO rsvps (event_id, user_id, status, comments) VALUES (123, 1, 'yes', 'Keep this')");
     expect(await submit({ status })).toEqual({ error: "Invalid RSVP status" });
