@@ -13,7 +13,7 @@ import {
 } from '../lib/dateUtils';
 import { Alert, Badge, Button, Card, EmptyState } from "../components/ui";
 import { AddRestaurantModal } from "../components/AddRestaurantModal";
-import { RestaurantDetailModal, type RestaurantDetail } from "../components/RestaurantDetailModal";
+import { MAX_MENU_HIGHLIGHTS, RestaurantDetailModal, type RestaurantDetail } from "../components/RestaurantDetailModal";
 import { DateCalendar } from "../components/DateCalendar";
 import { DoodleView } from "../components/DoodleView";
 import { RestaurantVotePicker } from "../components/RestaurantVotePicker";
@@ -119,6 +119,7 @@ interface RestaurantRow {
   photo_url: string | null;
   google_maps_url: string | null;
   opening_hours: string | null;
+  menu_highlights: string | null;
   suggested_by_name: string | null;
 }
 
@@ -184,6 +185,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
           r.photo_url,
           r.google_maps_url,
           r.opening_hours,
+          r.menu_highlights,
           u.name as suggested_by_name
         FROM restaurants r
         LEFT JOIN users u ON r.created_by = u.id
@@ -665,7 +667,7 @@ export async function action({ request, context }: Route.ActionArgs) {
     return { ok: true };
   }
 
-  if (intent === 'delete_restaurant') {
+  if (intent === 'delete_restaurant' || intent === 'update_menu_highlights') {
     const rawRestaurantId = formData.get('restaurant_id');
     if (!rawRestaurantId) {
       return { error: 'Restaurant ID is required' };
@@ -677,6 +679,25 @@ export async function action({ request, context }: Route.ActionArgs) {
       !Number.isSafeInteger(restaurantId)
     ) {
       return { error: 'Invalid restaurant ID' };
+    }
+
+    if (intent === 'update_menu_highlights') {
+      const value = formData.get('menu_highlights');
+      if (typeof value !== 'string' || value.length > MAX_MENU_HIGHLIGHTS) {
+        return { error: `Menu highlights must be text up to ${MAX_MENU_HIGHLIGHTS} characters.` };
+      }
+      try {
+        const result = await db.prepare(`
+          UPDATE restaurants SET menu_highlights = ?
+          WHERE id = ? AND (created_by = ? OR ? = 1)
+        `).bind(value.trim() || null, restaurantId, user.id, user.is_admin).run();
+        if (!result.meta.changes) {
+          return { error: 'Restaurant not found or you do not have permission to edit it.' };
+        }
+        return { ok: true };
+      } catch {
+        return { error: 'Could not save menu highlights. Please try again.' };
+      }
     }
 
     const restaurant = await db
@@ -728,7 +749,8 @@ export default function Dashboard({ loaderData, actionData }: Route.ComponentPro
     id: 0,
     ...EMPTY_EVENT_FORM,
   });
-  const [selectedRestaurant, setSelectedRestaurant] = useState<RestaurantDetail | null>(null);
+  const [selectedRestaurantId, setSelectedRestaurantId] = useState<number | null>(null);
+  const selectedRestaurant = restaurants.find(r => r.id === selectedRestaurantId) ?? null;
   const restaurantFetcher = useFetcher<typeof action>();
   const pollFetcher = useFetcher<typeof action>();
   const restaurantError = restaurantFetcher.data && 'error' in restaurantFetcher.data ? restaurantFetcher.data.error : null;
@@ -812,7 +834,7 @@ export default function Dashboard({ loaderData, actionData }: Route.ComponentPro
     formData.append('_action', 'delete_restaurant');
     formData.append('restaurant_id', restaurant.id.toString());
     restaurantFetcher.submit(formData, { method: 'post' });
-    setSelectedRestaurant(null);
+    setSelectedRestaurantId(null);
   }
 
   useEffect(() => {
@@ -1162,17 +1184,7 @@ export default function Dashboard({ loaderData, actionData }: Route.ComponentPro
                 <tbody className="divide-y divide-border/30">
                   {restaurants.map((r) => {
                     const cityState = parseCityState(r.address);
-                    const openDetails = () =>
-                      setSelectedRestaurant({
-                        id: r.id,
-                        created_by: r.created_by,
-                        name: r.name,
-                        address: r.address,
-                        photo_url: r.photo_url,
-                        google_maps_url: r.google_maps_url,
-                        opening_hours: r.opening_hours,
-                        suggested_by_name: r.suggested_by_name,
-                      });
+                    const openDetails = () => setSelectedRestaurantId(r.id);
                     return (
                       <tr
                         key={r.id}
@@ -1223,11 +1235,12 @@ export default function Dashboard({ loaderData, actionData }: Route.ComponentPro
       />
 
       <RestaurantDetailModal
+        key={selectedRestaurantId}
         restaurant={selectedRestaurant}
-        canDelete={
+        canManage={
           !!selectedRestaurant && (isAdmin || selectedRestaurant.created_by === user.id)
         }
-        onClose={() => setSelectedRestaurant(null)}
+        onClose={() => setSelectedRestaurantId(null)}
         onDelete={handleDeleteRestaurant}
       />
 
