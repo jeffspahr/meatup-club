@@ -4,15 +4,15 @@ This is the authoritative instruction file for AI coding agents working in this 
 
 ## Project Overview
 
-Meatup.Club is a quarterly steakhouse meetup coordination platform for a private group. The app uses React Router 7 SSR loaders/actions and runs on Cloudflare Workers with a Cloudflare D1 SQLite database.
+Meatup.Club is a quarterly steakhouse meetup coordination platform for a private group. The app uses React Router 8 SSR loaders/actions and runs on Cloudflare Workers with a Cloudflare D1 SQLite database.
 
 Key technologies:
-- React Router 7.15 SSR with loaders/actions.
+- React Router 8 SSR with loaders/actions.
 - React 19.
 - Google OAuth 2.0 plus cookie sessions; this project does not use NextAuth.
 - Cloudflare Workers, Cloudflare D1, Cloudflare Queues, and Wrangler.
-- Vite 7 with `@cloudflare/vite-plugin`.
-- Tailwind CSS 3.4.
+- Vite 8 with `@cloudflare/vite-plugin`.
+- Tailwind CSS 4.
 - Vitest, Testing Library, `happy-dom`, and V8 coverage.
 
 ## Project Structure
@@ -80,16 +80,18 @@ Key functions in `app/app/lib/auth.server.ts`:
 Routes follow React Router loader/action conventions. Loaders fetch data. Actions handle form submissions and usually dispatch on a `_action` form value.
 
 ```ts
+import { getCloudflareContext } from "~/lib/router-context";
+
 export async function loader({ request, context }: Route.LoaderArgs) {
   const user = await requireActiveUser(request, context);
-  const db = context.cloudflare.env.DB;
+  const db = getCloudflareContext(context).env.DB;
   const result = await db.prepare("SELECT * FROM events").all();
   return { user, events: result.results || [] };
 }
 
 export async function action({ request, context }: Route.ActionArgs) {
   const user = await requireActiveUser(request, context);
-  const db = context.cloudflare.env.DB;
+  const db = getCloudflareContext(context).env.DB;
   const formData = await request.formData();
   const action = formData.get("_action");
   // Dispatch on action and return data or redirects consistently.
@@ -105,7 +107,7 @@ Under `/dashboard`, current member routes are the dashboard index, `about`, `mem
 Access D1 through the Cloudflare context binding:
 
 ```ts
-const db = context.cloudflare.env.DB;
+const db = getCloudflareContext(context).env.DB;
 
 const user = await db
   .prepare("SELECT * FROM users WHERE email = ?")

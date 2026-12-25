@@ -1,6 +1,6 @@
 # Meatup.Club - React Router (Remix) Version
 
-A quarterly steakhouse meetup club app built with React Router 7, Cloudflare Workers, and D1 database.
+A quarterly steakhouse meetup club app built with React Router 8, Cloudflare Workers, and D1 database.
 
 ## Features
 
@@ -16,12 +16,12 @@ A quarterly steakhouse meetup club app built with React Router 7, Cloudflare Wor
 
 ## Tech Stack
 
-- **Framework**: React Router 7 (formerly Remix)
+- **Framework**: React Router 8 (formerly Remix)
 - **Runtime**: Cloudflare Workers
 - **Database**: Cloudflare D1 (SQLite)
 - **Auth**: Google OAuth
 - **Email**: Resend (with inbound routing for calendar RSVP sync)
-- **Styling**: Tailwind CSS v3
+- **Styling**: Tailwind CSS v4
 - **Language**: TypeScript
 
 ## Prerequisites
@@ -41,7 +41,7 @@ A quarterly steakhouse meetup club app built with React Router 7, Cloudflare Wor
 
 2. **Install dependencies**
    ```bash
-   npm install
+   npm ci
    ```
 
 3. **Set up environment variables**
@@ -153,11 +153,7 @@ See `../schema.sql` for the production-aligned baseline and `./migrations/README
 
 ### Automated Deployment (GitHub Actions)
 
-Push to the `main` branch to trigger automatic deployment:
-
-```bash
-git push origin main
-```
+After Application CI passes on `main`, the deployment workflow confirms the verified commit is still current, deploys it to Cloudflare Workers, and runs the production smoke test.
 
 Make sure these secrets are configured in your GitHub repository:
 - `CLOUDFLARE_API_TOKEN`
@@ -181,16 +177,14 @@ app/
 │   │   ├── accept-invite.tsx # Accept invitation
 │   │   ├── dashboard.tsx    # Dashboard layout
 │   │   ├── dashboard._index.tsx  # Dashboard home
-│   │   ├── dashboard.rsvp.tsx    # RSVP management
-│   │   ├── dashboard.events.tsx  # Events list
-│   │   ├── dashboard.restaurants.tsx # Restaurant voting
-│   │   ├── dashboard.dates.tsx   # Date voting
-│   │   └── dashboard.admin/      # Admin routes
+│   │   ├── dashboard.legacy-redirect.tsx # Old member URLs
+│   │   └── dashboard.admin.*   # Admin routes
+│   ├── routes.ts            # Route manifest
 │   ├── app.css              # Global styles
 │   ├── entry.server.tsx     # Server entry point
 │   └── root.tsx             # Root layout
 ├── public/                  # Static assets
-├── .github/workflows/       # CI/CD workflows
+├── workers/                 # Cloudflare Worker entry point
 ├── wrangler.toml            # Cloudflare configuration
 ├── react-router.config.ts   # React Router config
 └── package.json
@@ -236,9 +230,8 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for detailed setup instructions and tro
 1. User clicks "Sign in with Google" on landing page
 2. Redirects to Google OAuth
 3. Callback creates or updates the user profile (without auto-promoting account status)
-4. Users without active status are sent to the pending flow
-5. Admin can activate users to grant access
-6. Invited users can accept invitation to become active
+4. Active members go to the dashboard. Invited users go to invitation acceptance. Other accounts go to the pending page.
+5. An admin can invite a pending user. Accepting the invitation activates the account.
 
 ## Admin Features
 
@@ -249,16 +242,6 @@ Admins (users with `is_admin = 1`) can:
 - Invite new members
 - Edit member roles (Admin/Member)
 - View all members regardless of status
-
-## Migration from Next.js
-
-This is a React Router 7 (Remix) version, migrated from the original Next.js implementation. Key changes:
-
-- Replaced NextAuth with custom Google OAuth + sessions
-- Converted API routes to loaders/actions
-- Removed client-side data fetching
-- Updated to use Cloudflare Pages runtime
-- Downgraded Tailwind from v4 to v3
 
 ## License
 
