@@ -2,13 +2,13 @@
 
 ## System Overview
 
-Meatup.Club is a serverless web application built on Cloudflare's edge infrastructure, using React Router 7 for the frontend framework and Cloudflare D1 for data persistence.
+Meatup.Club is a serverless web application built on Cloudflare's edge infrastructure, using React Router 8 for the frontend framework and Cloudflare D1 for data persistence.
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
 │                         User Browser                             │
 │  ┌────────────────────────────────────────────────────────────┐ │
-│  │          React Router 7 (Remix) Application                │ │
+│  │          React Router 8 (Remix) Application                │ │
 │  │  - Client-side routing                                     │ │
 │  │  - Server-side rendering (SSR)                             │ │
 │  │  - Progressive enhancement                                 │ │
@@ -61,7 +61,7 @@ Account- and zone-level resources—including the existing D1 database instance,
 
 ## Application Architecture
 
-### Frontend (React Router 7)
+### Frontend (React Router 8)
 
 ```
 app/
@@ -239,11 +239,11 @@ app/
 - **Integrated ecosystem**: Workers, D1, and Assets work seamlessly together
 - **Modern deployment**: Single Worker handles SSR, API routes, and static assets
 
-### Why React Router 7 (Remix)?
+### Why React Router?
 - **SSR by default**: Better SEO and initial load performance
 - **Progressive enhancement**: Works without JavaScript
 - **Loader/Action pattern**: Clean separation of data fetching and mutations
-- **File-based routing**: Intuitive project structure
+- **Route manifest**: [routes.ts](app/app/routes.ts) maps URLs to route modules.
 
 ### Why D1 (SQLite)?
 - **Relational data model**: Perfect for structured app data
