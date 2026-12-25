@@ -17,6 +17,7 @@ export interface Restaurant {
   phone_number: string | null;
   reservation_url: string | null;
   menu_url: string | null;
+  menu_highlights: string | null;
   photo_url: string | null;
   google_maps_url: string | null;
   opening_hours: string | null;

@@ -4,7 +4,7 @@ Baseline policy (effective 2026-02-23):
 
 - Use `/Users/jspahr/repo/meatup-club/schema.sql` to bootstrap new databases.
 - Legacy pre-baseline migrations were removed from the active tree.
-- The current baseline includes the changes represented by migrations through 2026-12-21.
+- The current baseline includes the changes represented by migrations through 2026-12-25.
 - Add only forward migrations here for changes made after the current baseline snapshot.
 
 Operational rules:
@@ -36,3 +36,8 @@ durable-revocation guarantee until the fixed code is deployed again.
 Apply `20261221_add_admin_name_flag.sql` before deploying the application.
 Existing names continue syncing with Google until edited by an admin. Clearing a
 name restores sync on the next login. Leave the column in place on rollback.
+
+## Restaurant menu highlights (20261225)
+
+Apply `20261225_add_menu_highlights.sql` before deploying the dashboard update.
+Existing restaurants have no highlights until edited. Leave the nullable column in place on rollback.

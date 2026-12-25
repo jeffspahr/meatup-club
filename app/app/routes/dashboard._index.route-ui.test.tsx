@@ -362,7 +362,8 @@ describe("dashboard._index UI", () => {
       restaurants: [
         {
           id: 1,
-          created_by: 5,
+          created_by: 8,
+          menu_highlights: "Charred oysters",
           name: "Alpha Steakhouse",
           address: "1 Main St, Brooklyn, NY 11201, USA",
           google_rating: 4.5,
@@ -380,6 +381,9 @@ describe("dashboard._index UI", () => {
 
     fireEvent.keyDown(row, { key: "Enter" });
     expect(await screen.findByRole("link", { name: "View on Google Maps →" })).toBeInTheDocument();
+
+    expect(screen.getByText("Charred oysters")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit menu highlights" })).not.toBeInTheDocument();
 
     // Close and re-open with Space to confirm both activation keys work
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
