@@ -1,5 +1,5 @@
 -- Meatup.Club canonical schema (fresh install)
--- Snapshot includes the canonical schema through 2026-12-21.
+-- Snapshot includes the canonical schema through 2026-12-25.
 -- Internal D1 tables (_cf_KV, d1_migrations) are intentionally excluded.
 
 PRAGMA foreign_keys = ON;
@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   email TEXT UNIQUE NOT NULL,
   name TEXT,
+  meat_fact TEXT,
   name_set_by_admin INTEGER NOT NULL DEFAULT 0 CHECK (name_set_by_admin IN (0, 1)),
   picture TEXT,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
