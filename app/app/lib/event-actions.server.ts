@@ -265,7 +265,7 @@ export async function runRsvpEventAction(
     eventId: parsedEventId,
     userId: user.id,
     status: String(status),
-    comments: (comments as string) || null,
+    comments: typeof comments === "string" ? comments || null : undefined,
   });
 
   await logActivity({
