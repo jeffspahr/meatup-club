@@ -1,5 +1,9 @@
+import { useState } from "react";
+import { useFetcher } from "react-router";
 import { ClockIcon, MapPinIcon } from "@heroicons/react/24/outline";
-import { Button } from "./ui";
+import { Alert, Button } from "./ui";
+
+export const MAX_MENU_HIGHLIGHTS = 280;
 
 export interface RestaurantDetail {
   id: number;
@@ -9,12 +13,13 @@ export interface RestaurantDetail {
   photo_url: string | null;
   google_maps_url: string | null;
   opening_hours: string | null;
+  menu_highlights: string | null;
   suggested_by_name: string | null;
 }
 
 interface RestaurantDetailModalProps {
   restaurant: RestaurantDetail | null;
-  canDelete: boolean;
+  canManage: boolean;
   onClose: () => void;
   onDelete: (restaurant: RestaurantDetail) => void;
 }
@@ -42,11 +47,17 @@ function parseHours(raw: string | null): Array<{ day: string; hours: string }> |
 
 export function RestaurantDetailModal({
   restaurant,
-  canDelete,
+  canManage,
   onClose,
   onDelete,
 }: RestaurantDetailModalProps) {
+  const [editing, setEditing] = useState(false);
+  const save = useFetcher<{ ok?: boolean; error?: string }>();
   if (!restaurant) return null;
+
+  const highlights = restaurant.menu_highlights?.trim();
+  const saving = save.state !== "idle";
+  const showEditor = canManage && editing && (saving || !save.data?.ok);
 
   const hours = parseHours(restaurant.opening_hours);
 
@@ -92,6 +103,37 @@ export function RestaurantDetailModal({
               </div>
             )}
 
+            {showEditor ? (
+              <save.Form method="post" className="space-y-2">
+                <input type="hidden" name="_action" value="update_menu_highlights" />
+                <input type="hidden" name="restaurant_id" value={restaurant.id} />
+                <label htmlFor="menu-highlights" className="block text-sm font-semibold">Menu highlights</label>
+                <textarea
+                  id="menu-highlights"
+                  name="menu_highlights"
+                  defaultValue={highlights}
+                  rows={3}
+                  readOnly={saving}
+                  maxLength={MAX_MENU_HIGHLIGHTS}
+                  aria-describedby="menu-hint"
+                  className="w-full rounded-md border border-border bg-background p-3 text-foreground"
+                />
+                <p id="menu-hint" className="text-xs text-muted-foreground">
+                  Up to {MAX_MENU_HIGHLIGHTS} characters. Leave blank to remove.
+                </p>
+                {!saving && save.data?.error && <Alert variant="error">{save.data.error}</Alert>}
+                <div className="flex gap-3">
+                  <Button size="sm" type="submit" disabled={saving}>{saving ? "Saving…" : "Save highlights"}</Button>
+                  <Button size="sm" type="button" variant="ghost" disabled={saving} onClick={() => setEditing(false)}>Cancel</Button>
+                </div>
+              </save.Form>
+            ) : highlights && (
+              <section className="rounded-lg bg-muted/40 p-4">
+                <h4 className="text-sm font-semibold text-foreground">Menu highlights</h4>
+                <p className="mt-1 whitespace-pre-wrap wrap-anywhere text-sm text-foreground">{highlights}</p>
+              </section>
+            )}
+
             {hours && hours.length > 0 && (
               <div>
                 <div className="flex items-center gap-2 text-sm font-medium text-foreground mb-2">
@@ -129,8 +171,18 @@ export function RestaurantDetailModal({
             )}
           </div>
 
-          {canDelete && (
-            <div className="mt-6 pt-4 border-t border-border/30 flex justify-end">
+          {canManage && !showEditor && (
+            <div className="mt-6 pt-4 border-t border-border/30 flex flex-wrap justify-between gap-3">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  save.reset();
+                  setEditing(true);
+                }}
+              >
+                {highlights ? "Edit menu highlights" : "Add menu highlights"}
+              </Button>
               <Button
                 variant="danger"
                 size="sm"

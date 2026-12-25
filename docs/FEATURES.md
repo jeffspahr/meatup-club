@@ -147,9 +147,9 @@ The following screenshots contain personally identifiable information that must 
 
 ## Technical Stack
 
-- **Framework**: React Router 7 (Cloudflare Pages)
+- **Framework**: React Router 8 (Cloudflare Workers)
 - **Database**: Cloudflare D1 (SQLite)
 - **Auth**: Google OAuth
-- **Hosting**: Cloudflare Pages
+- **Hosting**: Cloudflare Workers
 - **SMS**: Twilio integration
 - **Email**: Resend API

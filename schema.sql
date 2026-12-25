@@ -73,6 +73,7 @@ CREATE TABLE IF NOT EXISTS restaurants (
   phone_number TEXT,
   reservation_url TEXT,
   menu_url TEXT,
+  menu_highlights TEXT,
   photo_url TEXT,
   google_maps_url TEXT,
   opening_hours TEXT,
