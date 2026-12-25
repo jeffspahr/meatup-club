@@ -120,3 +120,28 @@ test("unavailable external fonts do not block member controls", async ({ page })
     await page.unrouteAll({ behavior: "wait" });
   }
 });
+
+test("members and admins can update a meat fact shown on About", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  executeLocalD1File(new URL("./fixtures/member-fact.sql", import.meta.url));
+  await page.goto("/dashboard/profile");
+  const field = page.getByLabel("Meat fact", { exact: true });
+  await expect(field).toHaveValue("Original steakhouse fact.");
+  await expect(field).toBeEditable();
+  await field.fill("I always save room for short ribs.");
+  await expect(field).toHaveValue("I always save room for short ribs.");
+  await page.getByRole("button", { name: "Save meat fact" }).click();
+  await expect(page.getByText("Meat fact saved.")).toBeVisible();
+  await page.screenshot({ animations: "disabled", path: testInfo.outputPath("fact-profile.png") });
+
+  await page.goto("/dashboard/admin/members");
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(field).toHaveValue("I always save room for short ribs.");
+  await field.fill("My steak order is rare. My steak puns are well done.");
+  await page.getByRole("button", { name: "Save Changes" }).click();
+  await expect(page.getByRole("button", { name: "Edit", exact: true })).toBeVisible();
+
+  await page.goto("/dashboard/about");
+  await expect(page.getByText("My steak order is rare. My steak puns are well done.")).toBeVisible();
+  await page.screenshot({ animations: "disabled", path: testInfo.outputPath("fact-about.png") });
+});

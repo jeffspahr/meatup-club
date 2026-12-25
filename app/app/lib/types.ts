@@ -112,6 +112,7 @@ export interface DateSuggestion {
 // ─── Member (admin view — subset of AuthUser) ───────────────────────────────
 
 export interface Member {
+  meat_fact?: string | null;
   id: number;
   email: string;
   name: string | null;

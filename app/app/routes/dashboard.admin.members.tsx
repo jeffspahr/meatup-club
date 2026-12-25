@@ -11,6 +11,8 @@ import { AdminLayout } from "../components/AdminLayout";
 import { confirmAction } from "../lib/confirm.client";
 import { logErrorEvent } from "../lib/observability.server";
 import { normalizePhoneNumber } from "../lib/sms.server";
+import { MeatFactField } from "~/components/MeatFactField";
+import { parseMeatFact } from "~/lib/meat-fact";
 import { getCloudflareContext } from "~/lib/router-context";
 
 type MemberSmsStatus = {
@@ -252,6 +254,10 @@ export async function action({ request, context }: Route.ActionArgs) {
     const rawName = formData.get('name');
     const name = typeof rawName === 'string' ? rawName.trim() || null : null;
     const is_admin = formData.get('is_admin') === 'true';
+    const rawFact = formData.get('meat_fact');
+    const factChanged = rawFact !== null && rawFact !== formData.get('original_meat_fact');
+    const parsed = parseMeatFact(rawFact ?? '');
+    if ('error' in parsed) return { error: parsed.error };
     const phoneFieldPresent = formData.has('phone_number');
     const rawPhone = String(formData.get('phone_number') || '').trim();
     const normalizedPhone = rawPhone ? normalizePhoneNumber(rawPhone) : null;
@@ -296,16 +302,18 @@ export async function action({ request, context }: Route.ActionArgs) {
           WHEN name IS ?1 THEN name_set_by_admin
           ELSE 1
         END,
-        is_admin = ?2`;
+        is_admin = ?2,
+        meat_fact = CASE WHEN ?3 THEN ?4 ELSE meat_fact END`;
+      const profileArgs = [name, is_admin ? 1 : 0, factChanged ? 1 : 0, parsed.fact];
       const update = phoneChanged
         ? db.prepare(`
             UPDATE users
-            SET ${profileFields}, phone_number = ?3, sms_opt_in = 0,
+            SET ${profileFields}, phone_number = ?5, sms_opt_in = 0,
                 sms_opt_out_at = NULL, sms_opt_out_source = NULL
-            WHERE id = ?4 ${guard}
-          `).bind(name, is_admin ? 1 : 0, desiredPhone, user_id)
-        : db.prepare(`UPDATE users SET ${profileFields} WHERE id = ?3 ${guard}`)
-            .bind(name, is_admin ? 1 : 0, user_id);
+            WHERE id = ?6 ${guard}
+          `).bind(...profileArgs, desiredPhone, user_id)
+        : db.prepare(`UPDATE users SET ${profileFields} WHERE id = ?5 ${guard}`)
+            .bind(...profileArgs, user_id);
 
       const result = await update.run();
       if (result.meta.changes === 0) {
@@ -373,6 +381,7 @@ export default function AdminMembersPage({ loaderData, actionData }: Route.Compo
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editData, setEditData] = useState({
     user_id: 0,
+    originalFact: '',
     name: '',
     is_admin: false,
     phone_number: '',
@@ -385,6 +394,7 @@ export default function AdminMembersPage({ loaderData, actionData }: Route.Compo
     setEditingId(member.id);
     setEditData({
       user_id: member.id,
+      originalFact: member.meat_fact ?? '',
       name: member.name || '',
       is_admin: member.is_admin === 1,
       phone_number: member.phone_number || '',
@@ -395,6 +405,7 @@ export default function AdminMembersPage({ loaderData, actionData }: Route.Compo
     setEditingId(null);
     setEditData({
       user_id: 0,
+      originalFact: '',
       name: '',
       is_admin: false,
       phone_number: '',
@@ -692,6 +703,9 @@ export default function AdminMembersPage({ loaderData, actionData }: Route.Compo
                           </select>
                         </div>
                       </div>
+
+                      <input type="hidden" name="original_meat_fact" value={editData.originalFact} />
+                      <MeatFactField fact={editData.originalFact} />
 
                       <div className="flex flex-wrap gap-3">
                         <Button type="submit">

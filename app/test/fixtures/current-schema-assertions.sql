@@ -3,6 +3,11 @@ CREATE TABLE schema_verification (
 );
 
 INSERT INTO schema_verification (passed)
+SELECT CASE WHEN COUNT(*) = 1 THEN 1 ELSE 0 END
+FROM pragma_table_info('users')
+WHERE name = 'meat_fact' AND type = 'TEXT' AND "notnull" = 0;
+
+INSERT INTO schema_verification (passed)
 SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM pragma_foreign_key_check) THEN 1 ELSE 0 END;
 
 INSERT INTO schema_verification (passed)

@@ -7,6 +7,7 @@ CREATE TABLE users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   email TEXT UNIQUE NOT NULL,
   name TEXT,
+  status TEXT DEFAULT 'active',
   requires_reauth INTEGER DEFAULT 0,
   phone_number TEXT
 );
@@ -84,6 +85,8 @@ WHERE p.status = 'active';
 
 INSERT INTO users (id, email, name, phone_number)
 VALUES (1, 'owner@example.com', 'Owner', '+15555550100');
+
+INSERT INTO users (id, email, status) VALUES (2, 'inactive@example.com', 'inactive');
 
 INSERT INTO events (id, restaurant_name, event_date, status)
 VALUES (1, 'Legacy Prime', '2026-04-18', 'upcoming');

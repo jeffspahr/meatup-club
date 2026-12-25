@@ -50,6 +50,7 @@ import type { RsvpWithUser } from "../lib/types";
 import { logActivity } from "../lib/activity.server";
 import { normalizeRestaurantPhotoUrl } from "../lib/restaurant-photo-url";
 import { parseCityState } from "../lib/addressUtils";
+import { useHydrated } from "~/lib/use-hydrated";
 import { confirmAction } from "../lib/confirm.client";
 import {
   DevicePhoneMobileIcon,
@@ -749,6 +750,7 @@ export default function Dashboard({ loaderData, actionData }: Route.ComponentPro
     id: 0,
     ...EMPTY_EVENT_FORM,
   });
+  const hydrated = useHydrated();
   const [selectedRestaurantId, setSelectedRestaurantId] = useState<number | null>(null);
   const selectedRestaurant = restaurants.find(r => r.id === selectedRestaurantId) ?? null;
   const restaurantFetcher = useFetcher<typeof action>();
@@ -1195,8 +1197,9 @@ export default function Dashboard({ loaderData, actionData }: Route.ComponentPro
                             openDetails();
                           }
                         }}
-                        tabIndex={0}
+                        tabIndex={hydrated ? 0 : -1}
                         role="button"
+                        aria-disabled={!hydrated}
                         aria-label={`View details for ${r.name}`}
                         className="hover:bg-muted/20 focus:bg-muted/20 cursor-pointer transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset"
                       >

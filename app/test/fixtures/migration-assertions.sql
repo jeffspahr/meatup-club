@@ -3,6 +3,15 @@ CREATE TABLE migration_verification (
 );
 
 INSERT INTO migration_verification (passed)
+SELECT CASE WHEN COUNT(*) = 1 THEN 1 ELSE 0 END
+FROM pragma_table_info('users')
+WHERE name = 'meat_fact' AND type = 'TEXT' AND "notnull" = 0;
+
+INSERT INTO migration_verification (passed)
+SELECT CASE WHEN COUNT(*) = 2 THEN 1 ELSE 0 END FROM users
+WHERE (id = 1 AND length(trim(meat_fact)) > 0) OR (id = 2 AND meat_fact IS NULL);
+
+INSERT INTO migration_verification (passed)
 SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM pragma_foreign_key_check) THEN 1 ELSE 0 END;
 
 INSERT INTO migration_verification (passed)
